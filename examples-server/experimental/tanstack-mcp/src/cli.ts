@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 
+import { importSnapshot } from "./import.ts";
 import { validateMetadata } from "./metadata.ts";
 import {
   comparison,
@@ -23,11 +24,13 @@ const usage = `Usage: pnpm snapshot <command> <snapshot.json> [options]
 Filters: --platform ios|android, --channel <name>, --limit 1..50
 App selection is exact and applies only to this command.
 
+Import: pnpm snapshot import --app <name> --as-of <UTC-time> <capture.json> ...
 Offline ASC validation: pnpm snapshot metadata-validate <metadata-directory>`;
 
 function run() {
   const { values, positionals } = parseArgs({
     options: {
+      "as-of": { type: "string" },
       from: { type: "string" },
       to: { type: "string" },
       app: { type: "string" },
@@ -38,6 +41,12 @@ function run() {
     allowPositionals: true,
   });
   const [command, file] = positionals;
+  if (command === "import" && file) {
+    const captures = positionals
+      .slice(1)
+      .map((path) => JSON.parse(readFileSync(path === "-" ? 0 : path, "utf8")));
+    return importSnapshot(values, captures);
+  }
   if (positionals.length !== 2 || !file)
     throw new Error("Expected a command and file");
   if (command === "metadata-validate") {

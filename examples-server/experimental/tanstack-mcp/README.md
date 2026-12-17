@@ -100,3 +100,17 @@ pnpm snapshot metadata example.json --app Atlas
 The first command invokes only offline validation with fixed options. It outputs the number of files, errors and warnings and the overall validity. Invalid metadata exits with status 1. For details, run `asc metadata validate --dir ./metadata` locally. No credentials, uploads or URL checks are needed.
 
 Copy the summary into that project's optional `metadataValidation` field after review. The second command and the MCP tool `get_metadata_validation` read only that saved report. An absent report returns `validation: null`. A successful local check cannot confirm which version is live or whether Apple will approve it.
+
+## Import saved CLI output
+
+To prepare a single-project snapshot automatically, pass reviewed JSON captures for that project in chronological order. Supply the UTC observation time. Use `-` for one capture on standard input.
+
+```sh
+pnpm snapshot import --app Atlas --as-of 2026-03-03T00:00:00Z \
+  ./build.json ./bundles.json ./validation.json > ./atlas.snapshot.json
+pnpm snapshot insights ./atlas.snapshot.json --app Atlas
+```
+
+Each input is a `native-build find --json` object, the final JSON line of a native build, a `bundle list --json` array, or an ASC metadata validation report. The importer keeps the last row for each ID, every cache attempt and the last validation summary. Unknown formats fail the command. Version labels allow letters, digits, spaces, periods, underscores, plus signs, parentheses and hyphens. The importer never calls a server.
+
+Raw captures can include signed URLs, paths and device details. Keep them private and outside the repository. The importer retains only the documented snapshot fields and replaces cache skip reasons. Review the resulting project and channel names, version labels and build identifiers before sharing. Only combine captures from the same authorized project.

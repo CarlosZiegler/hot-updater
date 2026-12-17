@@ -13,7 +13,7 @@ const row = z.object({
 });
 
 // Project the CLI records to a small allowlist before any tool can return them.
-const build = row.extend({
+export const build = row.extend({
   native_app_version: z.string().max(255).nullable(),
   build_number: z.string().max(64).nullable(),
   fingerprint_hash: z
@@ -25,12 +25,12 @@ const build = row.extend({
   submitted_at_ms: z.int().nonnegative().nullish(),
   submitted_version: z.string().max(255).nullish(),
 });
-const bundle = row.extend({
+export const bundle = row.extend({
   enabled: z.boolean(),
   rollout_cohort_count: z.int().min(0).max(1000),
 });
 const channel = z.string().min(1).max(255);
-const buildRun = z.object({
+export const buildRun = z.object({
   build: z.object({ platform, channel }),
   cache: z.object({
     hit: z.enum(["storage", "local"]).nullable(),
