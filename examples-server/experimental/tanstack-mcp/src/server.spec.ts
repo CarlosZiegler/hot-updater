@@ -7,6 +7,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { afterAll, beforeAll, expect, it } from "vitest";
 
 import { createSnapshotServer } from "./server.ts";
+import { openSnapshot } from "./snapshot.ts";
 
 const data = JSON.parse(readFileSync("example.json", "utf8"));
 const client = new Client({ name: "test-client", version: "0.1.0" });
@@ -40,6 +41,7 @@ it("offers only read-only tools over stdio", async () => {
     "list_apps",
     "list_bundles",
     "list_native_builds",
+    "list_submissions",
   ]);
   for (const tool of tools) expect(tool.annotations?.readOnlyHint).toBe(true);
   const response = await client.callTool({ name: "list_apps", arguments: {} });
@@ -120,5 +122,37 @@ it("lets the host restrict the MCP session to one project", async () => {
     expect(JSON.stringify(denied)).not.toContain("testflight");
   } finally {
     await scoped.close();
+  }
+});
+
+it("reports only builds with recorded submissions", async () => {
+  const response = await client.callTool({
+    name: "list_submissions",
+    arguments: { app: "Atlas", limit: 1 },
+  });
+  expect(response.structuredContent).toMatchObject({
+    total: 1,
+    results: [
+      {
+        build_number: "18",
+        submitted_version: "1.0.0 (18)",
+        submitted_to: "testflight",
+      },
+    ],
+  });
+});
+
+it("orders by recorded submission time and keeps unknown times last", () => {
+  const input = structuredClone(data);
+  const latestBuild = input.apps[0].nativeBuilds[1];
+  latestBuild.submitted_to = "testflight";
+  for (const submittedAt of [null, 1772323200000]) {
+    latestBuild.submitted_at_ms = submittedAt;
+    expect(
+      openSnapshot(input).select("submissions", { app: "Atlas", limit: 1 }),
+    ).toMatchObject({
+      total: 2,
+      results: [{ build_number: "18" }],
+    });
   }
 });

@@ -7,6 +7,7 @@ const usage = `Usage: pnpm snapshot <command> <snapshot.json> [options]
 
   projects
   builds --app <name> [filters]
+  submissions --app <name> [filters]
   bundles --app <name> [filters]
 
 Filters: --platform ios|android, --channel <name>, --limit 1..50
@@ -38,6 +39,8 @@ function run() {
       return snapshot.listApps();
     case "builds":
       return snapshot.select("nativeBuilds", filters.parse(args));
+    case "submissions":
+      return snapshot.select("submissions", filters.parse(args));
     case "bundles":
       return snapshot.select("bundles", filters.parse(args));
     default:

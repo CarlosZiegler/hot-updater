@@ -29,6 +29,13 @@ export function createSnapshotServer(input: unknown, onlyApp?: string) {
         metadata,
       }).server((filter) => snapshot.select("nativeBuilds", filter)),
       toolDefinition({
+        name: "list_submissions",
+        description:
+          "List one app's latest recorded destination per submitted build, by submission time with unknown times last. Store processing and tester access are not verified.",
+        inputSchema: filters,
+        metadata,
+      }).server((filter) => snapshot.select("submissions", filter)),
+      toolDefinition({
         name: "list_bundles",
         description:
           "List OTA releases in one app's snapshot, newest first. Divide rollout_cohort_count by ten for percent.",

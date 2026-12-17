@@ -58,3 +58,11 @@ pnpm snapshot bundles example.json --app Compass --platform android
 ```
 
 A host can also restrict the server to one project by passing its exact name after the snapshot path, for example `node src/index.ts example.json Atlas`. This limits every tool, including `list_apps`. An unknown name stops startup. Keep the file itself out of reach of untrusted clients.
+
+## Recorded submissions
+
+```sh
+pnpm snapshot submissions example.json --app Atlas --platform ios
+```
+
+The MCP tool `list_submissions` accepts the same filters as `list_native_builds`. Include the optional `submitted_at_ms` and `submitted_version` from the native build record. This view shows the latest recorded destination per build, sorted by submission time with missing times last. It excludes builds with no recorded submission. A missing record tells you nothing about uploads made by other tools.

@@ -53,3 +53,18 @@ it.each([
   expect(result.stdout).toBe("");
   expect(result.stderr).not.toContain("private-file");
 });
+
+it("lists recorded submissions for a single project in the terminal", () => {
+  const result = cli(
+    "submissions",
+    "example.json",
+    "--app",
+    "Atlas",
+    "--platform",
+    "ios",
+  );
+  expect(JSON.parse(result.stdout)).toMatchObject({
+    total: 1,
+    results: [{ submitted_to: "testflight", build_number: "18" }],
+  });
+});

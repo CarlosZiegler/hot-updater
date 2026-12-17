@@ -18,6 +18,8 @@ const build = row.extend({
   build_number: z.string().max(64).nullable(),
   artifact_kind: z.enum(["ipa", "app", "apk", "aab"]),
   submitted_to: z.string().max(64).nullable(),
+  submitted_at_ms: z.int().nonnegative().nullish(),
+  submitted_version: z.string().max(255).nullish(),
 });
 const bundle = row.extend({
   enabled: z.boolean(),
@@ -60,17 +62,23 @@ export function openSnapshot(input: unknown, onlyApp?: string) {
   }
 
   function select(
-    kind: "nativeBuilds" | "bundles",
+    kind: "nativeBuilds" | "bundles" | "submissions",
     filter: z.output<typeof filters>,
   ) {
     const entry = project(filter.app);
-    const matches = entry[kind]
-      .filter(
-        (record) =>
-          (!filter.platform || filter.platform === record.platform) &&
-          (!filter.channel || filter.channel === record.channel_id),
-      )
-      .sort((a, b) => b.created_at_ms - a.created_at_ms);
+    const inScope = (record: z.output<typeof row>) =>
+      (!filter.platform || filter.platform === record.platform) &&
+      (!filter.channel || filter.channel === record.channel_id);
+    const matches =
+      kind === "submissions"
+        ? entry.nativeBuilds
+            .filter((record) => inScope(record) && record.submitted_to !== null)
+            .sort(
+              (a, b) => (b.submitted_at_ms ?? -1) - (a.submitted_at_ms ?? -1),
+            )
+        : entry[kind]
+            .filter(inScope)
+            .sort((a, b) => b.created_at_ms - a.created_at_ms);
     const results = matches
       .slice(0, filter.limit ?? 10)
       .map(({ channel_id, ...record }) => ({

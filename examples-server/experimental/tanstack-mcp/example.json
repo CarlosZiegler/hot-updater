@@ -12,7 +12,9 @@
           "native_app_version": "1.0.0",
           "build_number": "18",
           "artifact_kind": "ipa",
-          "submitted_to": "testflight"
+          "submitted_to": "testflight",
+          "submitted_version": "1.0.0 (18)",
+          "submitted_at_ms": 1772326800000
         },
         {
           "id": "01900000-0000-7000-8000-00000000b002",
