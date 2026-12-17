@@ -25,6 +25,7 @@ import { getBuildOverview } from "@/lib/build-overview-rpc";
 import { formatByteSize } from "@/lib/native-builds";
 
 import { ActivityChart } from "./ActivityChart";
+import { BuildComparison } from "./BuildComparison";
 
 function History({
   rows,
@@ -233,6 +234,9 @@ export function OverviewPage() {
                     <TabsTrigger value="submitted" className="max-md:min-h-11">
                       Submissions ({submissions.length})
                     </TabsTrigger>
+                    <TabsTrigger value="compare" className="max-md:min-h-11">
+                      Compare
+                    </TabsTrigger>
                   </TabsList>
                   <Link
                     to="/native-builds"
@@ -243,6 +247,9 @@ export function OverviewPage() {
                     <ChevronRight className="size-3.5" />
                   </Link>
                 </div>
+                <TabsContent value="compare">
+                  <BuildComparison rows={builds} />
+                </TabsContent>
                 <TabsContent value="builds">
                   <History rows={builds} />
                 </TabsContent>
