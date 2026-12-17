@@ -62,6 +62,8 @@ export type HotUpdaterConsoleConfig = Readonly<{
   console?: {
     /** The Git repository whose commits the console links bundles to. */
     gitUrl?: string;
+    /** Optional host-provided preview history, isolated from the build registry. */
+    overviewSnapshot?: string;
     /**
      * The signed-in emails that may approve iPhones and iPads for ad hoc
      * builds, each of which the next build registers with your Apple account

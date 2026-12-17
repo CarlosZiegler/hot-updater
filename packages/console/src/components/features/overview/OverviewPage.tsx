@@ -29,9 +29,11 @@ import { BuildComparison } from "./BuildComparison";
 
 function History({
   rows,
+  imported = false,
   submitted = false,
 }: {
   rows: OverviewBuild[];
+  imported?: boolean;
   submitted?: boolean;
 }) {
   if (rows.length === 0)
@@ -45,35 +47,55 @@ function History({
     <ul className="divide-y">
       {rows.map((row) => (
         <li key={row.id}>
-          <Link
-            className="grid min-h-14 grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 px-4 py-3 hover:bg-muted/50 sm:grid-cols-[100px_1fr_1fr_1fr_1fr_auto]"
-            to="/native-builds/$buildId"
-            params={{ buildId: row.id }}
-            search={{}}
-          >
-            <PlatformLabel platform={row.platform} />
-            <span className="truncate font-mono font-medium max-sm:text-right">
-              {row.version ?? row.artifact}
-            </span>
-            <ChannelBadge
-              channel={row.channel}
-              className="max-w-full justify-self-start truncate"
-            />
-            <span className="truncate max-sm:text-right">
-              {submitted && row.submitted
-                ? storeTrackLabels[row.submitted]
-                : row.artifact + " · " + formatByteSize(row.bytes)}
-            </span>
-            <span className="text-muted-foreground sm:text-right">
-              <RelativeTime
-                ms={submitted ? (row.submittedAt ?? row.created) : row.created}
+          {imported ? (
+            <div className="grid min-h-14 grid-cols-2 items-center gap-2 px-4 py-3 sm:grid-cols-5">
+              <PlatformLabel platform={row.platform} />
+              <span className="font-mono font-medium">{row.version}</span>
+              <ChannelBadge
+                channel={row.channel}
+                className="max-w-full justify-self-start truncate"
               />
-            </span>
-            <ChevronRight
-              className="size-3.5 justify-self-end text-muted-foreground"
-              aria-hidden
-            />
-          </Link>
+              <span>{row.artifact}</span>
+              <time
+                className="text-muted-foreground"
+                dateTime={new Date(row.created).toISOString()}
+              >
+                {new Date(row.created).toISOString().slice(0, 10)}
+              </time>
+            </div>
+          ) : (
+            <Link
+              className="grid min-h-14 grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 px-4 py-3 hover:bg-muted/50 sm:grid-cols-[100px_1fr_1fr_1fr_1fr_auto]"
+              to="/native-builds/$buildId"
+              params={{ buildId: row.id }}
+              search={{}}
+            >
+              <PlatformLabel platform={row.platform} />
+              <span className="truncate font-mono font-medium max-sm:text-right">
+                {row.version ?? row.artifact}
+              </span>
+              <ChannelBadge
+                channel={row.channel}
+                className="max-w-full justify-self-start truncate"
+              />
+              <span className="truncate max-sm:text-right">
+                {submitted && row.submitted
+                  ? storeTrackLabels[row.submitted]
+                  : row.artifact + " · " + formatByteSize(row.bytes)}
+              </span>
+              <span className="text-muted-foreground sm:text-right">
+                <RelativeTime
+                  ms={
+                    submitted ? (row.submittedAt ?? row.created) : row.created
+                  }
+                />
+              </span>
+              <ChevronRight
+                className="size-3.5 justify-self-end text-muted-foreground"
+                aria-hidden
+              />
+            </Link>
+          )}
         </li>
       ))}
     </ul>
@@ -174,8 +196,22 @@ export function OverviewPage() {
             </p>
           ) : (
             <>
+              {data.source && (
+                <p className="rounded-lg border bg-muted/40 px-4 py-3 text-sm">
+                  {data.source} snapshot ·{" "}
+                  {new Date(data.asOf).toISOString().slice(0, 10)} UTC ·{" "}
+                  {data.rows.length} builds. Only build history is included.
+                  Downloads and store submissions are unavailable.
+                </p>
+              )}
               <section className="overflow-hidden rounded-xl border bg-card">
-                <div className="grid grid-cols-2 divide-x border-b">
+                <div
+                  className={
+                    data.source
+                      ? "border-b"
+                      : "grid grid-cols-2 divide-x border-b"
+                  }
+                >
                   <div className="p-4 sm:px-6">
                     <h3 className="flex items-center gap-2 text-xs text-muted-foreground">
                       <HardDrive className="size-4" />
@@ -190,35 +226,44 @@ export function OverviewPage() {
                       </span>
                     </div>
                   </div>
-                  <div className="p-4 sm:px-6">
-                    <h3 className="flex items-center gap-2 text-xs text-muted-foreground">
-                      <Send className="size-4" />
-                      Submissions
-                    </h3>
-                    <div className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 max-md:flex-col">
-                      <strong className="text-2xl font-semibold tabular-nums">
-                        {submissions.length}
-                      </strong>
-                      <span className="text-xs text-muted-foreground">
-                        {flight} TestFlight · {submissions.length - flight} Play
-                      </span>
+                  {!data.source && (
+                    <div className="p-4 sm:px-6">
+                      <h3 className="flex items-center gap-2 text-xs text-muted-foreground">
+                        <Send className="size-4" />
+                        Submissions
+                      </h3>
+                      <div className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 max-md:flex-col">
+                        <strong className="text-2xl font-semibold tabular-nums">
+                          {submissions.length}
+                        </strong>
+                        <span className="text-xs text-muted-foreground">
+                          {flight} TestFlight · {submissions.length - flight}{" "}
+                          Play
+                        </span>
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </div>
                 <div className="p-4 sm:px-6">
                   {builds.length + submissions.length ? (
-                    <ActivityChart data={daily} />
+                    <ActivityChart data={daily} buildsOnly={!!data.source} />
                   ) : (
                     <p className="py-12 text-center text-sm text-muted-foreground">
                       No activity for these filters.
                     </p>
                   )}
                   <p className="mt-3 text-xs text-muted-foreground">
-                    UTC ·{" "}
-                    {data.rows.length === overviewLimit
-                      ? `Limited to the latest ${overviewLimit} builds across all platforms.`
-                      : "All channels."}{" "}
-                    Submissions use the recorded submission date.
+                    {data.source ? (
+                      "UTC · Period ends on the snapshot date."
+                    ) : (
+                      <>
+                        UTC ·{" "}
+                        {data.rows.length === overviewLimit
+                          ? `Limited to the latest ${overviewLimit} builds across all platforms.`
+                          : "All channels."}{" "}
+                        Submissions use the recorded submission date.
+                      </>
+                    )}
                   </p>
                 </div>
               </section>
@@ -235,27 +280,34 @@ export function OverviewPage() {
                     <TabsTrigger value="builds" className="max-md:min-h-11">
                       Builds ({builds.length})
                     </TabsTrigger>
-                    <TabsTrigger value="submitted" className="max-md:min-h-11">
-                      Submissions ({submissions.length})
-                    </TabsTrigger>
+                    {!data.source && (
+                      <TabsTrigger
+                        value="submitted"
+                        className="max-md:min-h-11"
+                      >
+                        Submissions ({submissions.length})
+                      </TabsTrigger>
+                    )}
                     <TabsTrigger value="compare" className="max-md:min-h-11">
                       Compare
                     </TabsTrigger>
                   </TabsList>
-                  <Link
-                    to="/native-builds"
-                    search={{}}
-                    className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground max-sm:hidden max-md:min-h-11"
-                  >
-                    Native builds
-                    <ChevronRight className="size-3.5" />
-                  </Link>
+                  {!data.source && (
+                    <Link
+                      to="/native-builds"
+                      search={{}}
+                      className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground max-sm:hidden max-md:min-h-11"
+                    >
+                      Native builds
+                      <ChevronRight className="size-3.5" />
+                    </Link>
+                  )}
                 </div>
                 <TabsContent value="compare">
                   <BuildComparison rows={builds} />
                 </TabsContent>
                 <TabsContent value="builds">
-                  <History rows={builds} />
+                  <History rows={builds} imported={!!data.source} />
                 </TabsContent>
                 <TabsContent value="submitted">
                   <p className="border-b px-4 py-3 text-muted-foreground">

@@ -94,3 +94,13 @@ describe("Daily build activity", () => {
     expect(plot.getAttribute("aria-valuemax")).toBe("0");
   });
 });
+
+it("omits unobserved submissions from the chart and its accessible values", () => {
+  render(<ActivityChart data={rows} buildsOnly />);
+  expect(
+    screen
+      .getByRole("slider", { name: "Daily builds" })
+      .getAttribute("aria-valuetext"),
+  ).toBe("Apr 2, 2026 UTC, builds 8");
+  expect(screen.queryByText("Submitted")).toBeNull();
+});

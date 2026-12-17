@@ -57,14 +57,23 @@ function SeriesLabel({ item }: { readonly item: (typeof series)[number] }) {
 /** One row per UTC day, oldest first, including days with no builds. */
 export function ActivityChart({
   data,
+  buildsOnly = false,
 }: {
+  readonly buildsOnly?: boolean;
   readonly data: readonly DailyActivity[];
 }) {
   if (data.length === 0) return null;
-  return <ActivityPlot data={data} />;
+  return <ActivityPlot data={data} buildsOnly={buildsOnly} />;
 }
 
-function ActivityPlot({ data }: { readonly data: readonly DailyActivity[] }) {
+function ActivityPlot({
+  data,
+  buildsOnly,
+}: {
+  readonly data: readonly DailyActivity[];
+  readonly buildsOnly: boolean;
+}) {
+  const visibleSeries = buildsOnly ? series.slice(0, 1) : series;
   const gradient = useId();
   const plot = useRef<HTMLDivElement>(null);
   const { width, height } = useElementSize(plot);
@@ -74,7 +83,7 @@ function ActivityPlot({ data }: { readonly data: readonly DailyActivity[] }) {
   const point = data[index];
 
   const peak = data.reduce(
-    (max, row) => Math.max(max, row.builds, row.submissions),
+    (max, row) => Math.max(max, row.builds, buildsOnly ? 0 : row.submissions),
     1,
   );
   const left = Math.max(24, counts.format(peak).length * 8 + 12);
@@ -108,7 +117,7 @@ function ActivityPlot({ data }: { readonly data: readonly DailyActivity[] }) {
   return (
     <div className="flex min-w-0 flex-col gap-3 text-xs tabular-nums">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        {series.map((item) => (
+        {visibleSeries.map((item) => (
           <SeriesLabel key={item.key} item={item} />
         ))}
         <span className="ml-auto text-muted-foreground">UTC</span>
@@ -117,11 +126,13 @@ function ActivityPlot({ data }: { readonly data: readonly DailyActivity[] }) {
         ref={plot}
         role="slider"
         tabIndex={0}
-        aria-label="Daily builds and submissions"
+        aria-label={
+          buildsOnly ? "Daily builds" : "Daily builds and submissions"
+        }
         aria-valuemin={0}
         aria-valuemax={last}
         aria-valuenow={index}
-        aria-valuetext={`${fullDate.format(point.date)} UTC, builds ${counts.format(point.builds)}, submitted ${counts.format(point.submissions)}`}
+        aria-valuetext={`${fullDate.format(point.date)} UTC, builds ${counts.format(point.builds)}${buildsOnly ? "" : `, submitted ${counts.format(point.submissions)}`}`}
         className="relative h-48 w-full cursor-crosshair touch-pan-y rounded-md outline-none select-none focus-visible:ring-2 focus-visible:ring-ring sm:h-56"
         onPointerMove={selectDay}
         onPointerDown={selectDay}
@@ -205,7 +216,7 @@ function ActivityPlot({ data }: { readonly data: readonly DailyActivity[] }) {
                 strokeDasharray="3 3"
               />
             )}
-            {series.map((item) => (
+            {visibleSeries.map((item) => (
               <g key={item.key}>
                 <LinePath
                   d={linePathD(points, {
@@ -245,7 +256,7 @@ function ActivityPlot({ data }: { readonly data: readonly DailyActivity[] }) {
             <span className="font-medium">
               {fullDate.format(point.date)} UTC
             </span>
-            {series.map((item) => (
+            {visibleSeries.map((item) => (
               <span
                 className="flex items-center justify-between gap-4"
                 key={item.key}

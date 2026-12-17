@@ -7,10 +7,15 @@ export const getBuildOverview = createServerFn({ method: "GET" })
   .middleware([consoleAccess])
   .handler(async () => {
     const { prepareConfig } = await import("./server/config.server");
-    const { core } = await prepareConfig();
+    const { core, config } = await prepareConfig();
+    if (config.overviewSnapshot !== undefined) {
+      const { readOverviewSnapshot } =
+        await import("./server/overview-snapshot.server");
+      return readOverviewSnapshot(config.overviewSnapshot);
+    }
     const rows = await core.listNativeBuilds({
       order: "desc",
       limit: overviewLimit,
     });
-    return { rows: rows.map(overviewBuild), asOf: Date.now() };
+    return { source: null, rows: rows.map(overviewBuild), asOf: Date.now() };
   });
