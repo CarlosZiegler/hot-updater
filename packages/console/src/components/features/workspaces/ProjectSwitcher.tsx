@@ -72,6 +72,7 @@ export function ProjectSwitcher({
                     render={
                       <a
                         href={project.url}
+                        aria-label={project.name}
                         rel="noreferrer"
                         aria-current={
                           project.id === current.id ? "page" : undefined
