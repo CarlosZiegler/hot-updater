@@ -16,12 +16,14 @@ export type ConsoleProject = Readonly<{
 }>;
 
 export type ConsoleWorkspace = Readonly<{
+  managedApps?: boolean;
   currentProjectId: string;
   projects: readonly ConsoleProject[];
   canManageMembers: boolean;
 }>;
 
 export type ConsolePrincipal = Readonly<{
+  managedApps?: boolean;
   email: string;
   workspace?: ConsoleWorkspace;
   /** An eligible signed-in user still needs an invitation to this project. */

@@ -10,6 +10,12 @@ function MembersRoute() {
   const { access } = useLoaderData({ from: "__root__" });
   const workspace: ConsoleWorkspace | undefined =
     access.status === "authorized" ? access.principal.workspace : undefined;
+  if (workspace?.managedApps)
+    return (
+      <a className="p-5 underline" href="/projects">
+        Manage project members
+      </a>
+    );
   const project = workspace?.projects.find(
     (p) => p.id === workspace.currentProjectId,
   );

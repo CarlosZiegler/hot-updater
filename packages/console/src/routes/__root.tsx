@@ -3,6 +3,7 @@ import {
   createRootRouteWithContext,
   HeadContent,
   Outlet,
+  useRouterState,
   Scripts,
 } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
@@ -146,6 +147,8 @@ export function RootDocument({ children }: { children: React.ReactNode }) {
 function RootLayout() {
   const { access, providers } = Route.useLoaderData();
 
+  if (access.status === "forbidden" && access.principal.managedApps)
+    return <GuestConsole />;
   if (access.status !== "authorized") {
     return <ConsoleAccessPage access={access} providers={providers} />;
   }
@@ -189,5 +192,43 @@ function AuthorizedConsole({
         )}
       </SidebarInset>
     </SidebarProvider>
+  );
+}
+
+function GuestConsole() {
+  const path = useRouterState({ select: (s) => s.location.pathname });
+  const [error, setError] = useState(false);
+  const logout = async () => {
+    const response = await fetch("/api/auth/sign-out", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    }).catch(() => null);
+    if (response?.ok) window.location.replace("/projects");
+    else setError(true);
+  };
+  return (
+    <div className="flex h-dvh flex-col">
+      <header className="flex justify-between border-b p-4 text-sm">
+        <a href="/projects">Hot Updater · Projects</a>
+        {error && <span role="alert">Sign-out failed.</span>}
+        <button type="button" onClick={() => void logout()}>
+          Sign out
+        </button>
+      </header>
+      {path === "/projects" ? (
+        <Outlet />
+      ) : (
+        <a className="m-auto underline" href="/projects">
+          Open your projects
+        </a>
+      )}
+      <a
+        className="p-3 text-xs text-muted-foreground"
+        href="https://hot-updater.dev"
+      >
+        Powered by hot-updater
+      </a>
+    </div>
   );
 }

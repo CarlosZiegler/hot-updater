@@ -1,6 +1,7 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
   LayoutDashboard,
+  FolderKanban,
   LogOut,
   HardDrive,
   Moon,
@@ -163,9 +164,30 @@ export function AppSidebar({
       </SidebarHeader>
 
       <SidebarContent>
-        {workspace ? <ProjectSwitcher workspace={workspace} /> : null}
+        {workspace?.managedApps ? (
+          <SidebarGroup>
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  isActive={currentPath === "/projects"}
+                  render={<Link to="/projects" onClick={closeMobileSidebar} />}
+                  tooltip="Projects"
+                >
+                  <FolderKanban />
+                  <span>Projects</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            </SidebarMenu>
+          </SidebarGroup>
+        ) : workspace ? (
+          <ProjectSwitcher workspace={workspace} />
+        ) : null}
         <SidebarGroup>
-          <SidebarGroupLabel>Navigation</SidebarGroupLabel>
+          <SidebarGroupLabel>
+            {workspace?.managedApps
+              ? "Shared backend · admins only"
+              : "Navigation"}
+          </SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
               {navigation.map((item) => (
@@ -183,7 +205,7 @@ export function AppSidebar({
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
-        {workspace?.canManageMembers ? (
+        {workspace?.canManageMembers && !workspace.managedApps ? (
           <SidebarGroup>
             <SidebarGroupLabel>Organization</SidebarGroupLabel>
             <SidebarMenu>

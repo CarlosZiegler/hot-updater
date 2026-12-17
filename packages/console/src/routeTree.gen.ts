@@ -16,6 +16,7 @@ import { Route as InstallationsRouteImport } from './routes/installations'
 import { Route as MembersRouteImport } from './routes/members'
 import { Route as NativeBuildsRouteImport } from './routes/native-builds'
 import { Route as OverviewRouteImport } from './routes/overview'
+import { Route as ProjectsRouteImport } from './routes/projects'
 import { Route as RemoteConfigRouteImport } from './routes/remote-config'
 import { Route as InsightsDistributionRouteImport } from './routes/insights_.distribution'
 import { Route as NativeBuildsBuildIdRouteImport } from './routes/native-builds_.$buildId'
@@ -62,6 +63,11 @@ const NativeBuildsRoute = NativeBuildsRouteImport.update({
 const OverviewRoute = OverviewRouteImport.update({
   id: '/overview',
   path: '/overview',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProjectsRoute = ProjectsRouteImport.update({
+  id: '/projects',
+  path: '/projects',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RemoteConfigRoute = RemoteConfigRouteImport.update({
@@ -140,6 +146,7 @@ export interface FileRoutesByFullPath {
   '/members': typeof MembersRoute
   '/native-builds': typeof NativeBuildsRoute
   '/overview': typeof OverviewRoute
+  '/projects': typeof ProjectsRoute
   '/remote-config': typeof RemoteConfigRoute
   '/insights/distribution': typeof InsightsDistributionRoute
   '/native-builds/$buildId': typeof NativeBuildsBuildIdRoute
@@ -161,6 +168,7 @@ export interface FileRoutesByTo {
   '/members': typeof MembersRoute
   '/native-builds': typeof NativeBuildsRoute
   '/overview': typeof OverviewRoute
+  '/projects': typeof ProjectsRoute
   '/remote-config': typeof RemoteConfigRoute
   '/insights/distribution': typeof InsightsDistributionRoute
   '/native-builds/$buildId': typeof NativeBuildsBuildIdRoute
@@ -183,6 +191,7 @@ export interface FileRoutesById {
   '/members': typeof MembersRoute
   '/native-builds': typeof NativeBuildsRoute
   '/overview': typeof OverviewRoute
+  '/projects': typeof ProjectsRoute
   '/remote-config': typeof RemoteConfigRoute
   '/insights_/distribution': typeof InsightsDistributionRoute
   '/native-builds_/$buildId': typeof NativeBuildsBuildIdRoute
@@ -206,6 +215,7 @@ export interface FileRouteTypes {
     | '/members'
     | '/native-builds'
     | '/overview'
+    | '/projects'
     | '/remote-config'
     | '/insights/distribution'
     | '/native-builds/$buildId'
@@ -227,6 +237,7 @@ export interface FileRouteTypes {
     | '/members'
     | '/native-builds'
     | '/overview'
+    | '/projects'
     | '/remote-config'
     | '/insights/distribution'
     | '/native-builds/$buildId'
@@ -248,6 +259,7 @@ export interface FileRouteTypes {
     | '/members'
     | '/native-builds'
     | '/overview'
+    | '/projects'
     | '/remote-config'
     | '/insights_/distribution'
     | '/native-builds_/$buildId'
@@ -270,6 +282,7 @@ export interface RootRouteChildren {
   MembersRoute: typeof MembersRoute
   NativeBuildsRoute: typeof NativeBuildsRoute
   OverviewRoute: typeof OverviewRoute
+  ProjectsRoute: typeof ProjectsRoute
   RemoteConfigRoute: typeof RemoteConfigRoute
   InsightsDistributionRoute: typeof InsightsDistributionRoute
   NativeBuildsBuildIdRoute: typeof NativeBuildsBuildIdRoute
@@ -333,6 +346,13 @@ declare module '@tanstack/react-router' {
       path: '/overview'
       fullPath: '/overview'
       preLoaderRoute: typeof OverviewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/projects': {
+      id: '/projects'
+      path: '/projects'
+      fullPath: '/projects'
+      preLoaderRoute: typeof ProjectsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/remote-config': {
@@ -430,6 +450,7 @@ const rootRouteChildren: RootRouteChildren = {
   MembersRoute: MembersRoute,
   NativeBuildsRoute: NativeBuildsRoute,
   OverviewRoute: OverviewRoute,
+  ProjectsRoute: ProjectsRoute,
   RemoteConfigRoute: RemoteConfigRoute,
   InsightsDistributionRoute: InsightsDistributionRoute,
   NativeBuildsBuildIdRoute: NativeBuildsBuildIdRoute,
