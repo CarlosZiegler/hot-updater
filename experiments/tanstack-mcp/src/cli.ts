@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 
+import { importEas } from "./eas.ts";
 import { importSnapshot } from "./import.ts";
 import { validateMetadata } from "./metadata.ts";
 import {
@@ -14,6 +15,7 @@ import {
 const usage = `Usage: pnpm snapshot <command> <snapshot.json> [options]
 
   projects
+  overview --app <name>
   metadata --app <name>
   insights --app <name> [--platform ios|android] [--channel <name>]
   fingerprints --app <name> --from <build-id> --to <build-id>
@@ -25,6 +27,7 @@ Filters: --platform ios|android, --channel <name>, --limit 1..50
 App selection is exact and applies only to this command.
 
 Import: pnpm snapshot import --app <name> --as-of <UTC-time> <capture.json> ...
+EAS store builds: pnpm snapshot import-eas --app <name> --as-of <UTC-time> <builds.json or ->
 Offline ASC validation: pnpm snapshot metadata-validate <metadata-directory>`;
 
 function run() {
@@ -41,6 +44,12 @@ function run() {
     allowPositionals: true,
   });
   const [command, file] = positionals;
+  if (command === "import-eas" && file && positionals.length === 2) {
+    return importEas(
+      values,
+      JSON.parse(readFileSync(file === "-" ? 0 : file, "utf8")),
+    );
+  }
   if (command === "import" && file) {
     const captures = positionals
       .slice(1)
@@ -71,6 +80,8 @@ function run() {
   };
 
   switch (command) {
+    case "overview":
+      return snapshot.overview(projectFilter.parse(args));
     case "fingerprints":
       return snapshot.compare(comparison.parse(args));
     case "insights":

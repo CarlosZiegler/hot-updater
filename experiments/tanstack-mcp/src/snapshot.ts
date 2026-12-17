@@ -59,6 +59,7 @@ const snapshot = z.object({
     .array(
       z.object({
         name: app,
+        source: z.enum(["EAS", "Hot Updater"]).optional(),
         nativeBuilds: z.array(build),
         bundles: z.array(bundle),
         buildRuns: z.array(buildRun).optional(),
@@ -205,9 +206,39 @@ export function openSnapshot(input: unknown, onlyApp?: string) {
   }
 
   return {
+    overview: ({ app }: z.output<typeof projectFilter>) => {
+      const entry = project(app);
+      const groups = new Map<string, string>();
+      const rows = [...entry.nativeBuilds]
+        .sort((a, b) => b.created_at_ms - a.created_at_ms)
+        .slice(0, 100)
+        .map((row) => {
+          const key = row.fingerprint_hash;
+          if (key && !groups.has(key))
+            groups.set(key, "group-" + (groups.size + 1));
+          const version =
+            row.native_app_version ?? row.artifact_kind.toUpperCase();
+          return {
+            platform: row.platform,
+            created: row.created_at_ms,
+            version: row.build_number
+              ? version + " (" + row.build_number + ")"
+              : version,
+            channel: row.channel_id,
+            artifact: row.artifact_kind.toUpperCase(),
+            fingerprint: key ? groups.get(key) : null,
+          };
+        });
+      return {
+        asOf: Date.parse(asOf),
+        source: entry.source ?? "Hot Updater",
+        rows,
+      };
+    },
     listApps: () => ({
       asOf,
-      apps: projects.map(({ name, nativeBuilds, bundles }) => ({
+      apps: projects.map(({ name, source, nativeBuilds, bundles }) => ({
+        ...(source ? { source } : {}),
         name,
         nativeBuilds: nativeBuilds.length,
         bundles: bundles.length,

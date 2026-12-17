@@ -114,3 +114,28 @@ pnpm snapshot insights ./atlas.snapshot.json --app Atlas
 Each input is a `native-build find --json` object, the final JSON line of a native build, a `bundle list --json` array, or an ASC metadata validation report. The importer keeps the last row for each ID, every cache attempt and the last validation summary. Unknown formats fail the command. Version labels allow letters, digits, spaces, periods, underscores, plus signs, parentheses and hyphens. The importer never calls a server.
 
 Raw captures can include signed URLs, paths and device details. Keep them private and outside the repository. The importer retains only the documented snapshot fields and replaces cache skip reasons. Review the resulting project and channel names, version labels and build identifiers before sharing. Only combine captures from the same authorized project.
+
+## Import finished EAS store builds
+
+Run the first command inside the linked app directory. Point CLI to the
+absolute path of this experiment's src/cli.ts. The operator assigns the name
+and checks the active EAS project before capture. The parser refuses mixed
+projects, duplicate IDs, unfinished builds and non-store archives. A finished
+build carries no evidence of submission, review or availability.
+
+```sh
+umask 077
+set -o pipefail
+eas build:list --non-interactive --json --status finished --distribution store --limit 10 |
+  node "$CLI" import-eas --as-of "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --app Demo - > demo.json
+node "$CLI" projects demo.json
+node "$CLI" overview demo.json --app Demo > overview.json
+```
+
+The EAS response passes through stdin. Only the projected fields are kept.
+An absent update channel is labeled `unassigned`. Empty arrays describe
+the capture only. EAS submissions, cache hits and OTA releases are not
+queried. The overview export keeps the latest 100 builds and substitutes
+local group labels for fingerprints. Groups have meaning only within that
+export. Versions, channel names and dates remain visible. Review them before
+sharing and keep private snapshots outside source control.

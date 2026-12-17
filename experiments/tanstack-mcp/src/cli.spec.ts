@@ -113,3 +113,16 @@ it.each(["--check-urls", "--confirm", "--app"])(
     );
   },
 );
+
+it("exports an overview with local fingerprint groups instead of build identifiers", () => {
+  const view = JSON.parse(
+    cli("overview", "example.json", "--app", "Atlas").stdout,
+  );
+  expect(view.source).toBe("Hot Updater");
+  expect(view.rows.map((r: { fingerprint: string }) => r.fingerprint)).toEqual([
+    "group-1",
+    "group-2",
+  ]);
+  expect(JSON.stringify(view)).not.toContain("01900000");
+  expect(JSON.stringify(view)).not.toContain("aaaaaaa");
+});
