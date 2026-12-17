@@ -1,0 +1,263 @@
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import {
+  ChevronRight,
+  HardDrive,
+  LayoutDashboard,
+  RefreshCw,
+  Send,
+} from "lucide-react";
+import { useState } from "react";
+
+import { ChannelBadge } from "@/components/ChannelBadge";
+import { storeTrackLabels } from "@/components/features/native-builds/StoreSubmission";
+import { PlatformLabel } from "@/components/PlatformIcon";
+import { RelativeTime } from "@/components/RelativeTime";
+import { Button } from "@/components/ui/button";
+import { SidebarTrigger } from "@/components/ui/sidebar";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  buildActivity,
+  overviewLimit,
+  type OverviewBuild,
+} from "@/lib/build-overview";
+import { getBuildOverview } from "@/lib/build-overview-rpc";
+import { formatByteSize } from "@/lib/native-builds";
+
+import { ActivityChart } from "./ActivityChart";
+
+function History({
+  rows,
+  submitted = false,
+}: {
+  rows: OverviewBuild[];
+  submitted?: boolean;
+}) {
+  if (rows.length === 0)
+    return (
+      <p className="p-6 text-center text-muted-foreground">
+        {submitted ? "No submissions recorded" : "No builds recorded"} in this
+        period.
+      </p>
+    );
+  return (
+    <ul className="divide-y">
+      {rows.map((row) => (
+        <li key={row.id}>
+          <Link
+            className="grid min-h-14 grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 px-4 py-3 hover:bg-muted/50 sm:grid-cols-[100px_1fr_1fr_1fr_1fr_auto]"
+            to="/native-builds/$buildId"
+            params={{ buildId: row.id }}
+            search={{}}
+          >
+            <PlatformLabel platform={row.platform} />
+            <span className="truncate font-mono font-medium max-sm:text-right">
+              {row.version ?? row.artifact}
+            </span>
+            <ChannelBadge
+              channel={row.channel}
+              className="max-w-full truncate"
+            />
+            <span className="truncate max-sm:text-right">
+              {submitted && row.submitted
+                ? storeTrackLabels[row.submitted]
+                : row.artifact + " · " + formatByteSize(row.bytes)}
+            </span>
+            <span className="text-muted-foreground sm:text-right">
+              <RelativeTime
+                ms={submitted ? (row.submittedAt ?? row.created) : row.created}
+              />
+            </span>
+            <ChevronRight
+              className="size-3.5 justify-self-end text-muted-foreground"
+              aria-hidden
+            />
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function OverviewPage() {
+  const [days, setDays] = useState<7 | 14 | 30>(14);
+  const [platform, setPlatform] = useState("all");
+  const query = useQuery({
+    queryKey: ["build-overview"],
+    queryFn: () => getBuildOverview(),
+    staleTime: 60_000,
+    retry: false,
+  });
+  const data = query.data;
+  const { daily, builds, submissions } = buildActivity(
+    data?.rows ?? [],
+    days,
+    data?.asOf ?? 0,
+    platform,
+  );
+  const ios = builds.filter((row) => row.platform === "ios").length;
+  const flight = submissions.filter(
+    (row) => row.submitted === "testflight",
+  ).length;
+  return (
+    <div className="flex h-svh min-w-0 flex-col">
+      <header className="flex min-h-12 shrink-0 items-center gap-2 border-b bg-card/70 px-4">
+        <SidebarTrigger className="-ml-1 size-11 lg:size-7" />
+        <LayoutDashboard aria-hidden className="size-4 text-muted-foreground" />
+        <h1 className="text-sm font-medium">Overview</h1>
+        <Button
+          aria-label="Refresh overview"
+          className="ml-auto size-11 sm:size-7"
+          disabled={query.isFetching}
+          onClick={() => void query.refetch()}
+          variant="ghost"
+          size="icon-sm"
+        >
+          <RefreshCw />
+        </Button>
+      </header>
+      <main className="flex-1 overflow-auto bg-muted/5">
+        <div className="mx-auto flex max-w-6xl flex-col gap-4 p-3 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-lg font-semibold tracking-tight">
+              Build activity
+            </h2>
+            <div className="flex flex-wrap gap-2">
+              <div
+                role="group"
+                aria-label="Platform"
+                className="flex rounded-lg border bg-card p-0.5"
+              >
+                {["all", "ios", "android"].map((item, i) => (
+                  <Button
+                    key={item}
+                    variant={platform === item ? "secondary" : "ghost"}
+                    className="max-md:h-11"
+                    aria-pressed={platform === item}
+                    onClick={() => setPlatform(item)}
+                  >
+                    {["All", "iOS", "Android"][i]}
+                  </Button>
+                ))}
+              </div>
+              <div
+                role="group"
+                aria-label="Period"
+                className="flex rounded-lg border bg-card p-0.5"
+              >
+                {([7, 14, 30] as const).map((value) => (
+                  <Button
+                    key={value}
+                    variant={days === value ? "secondary" : "ghost"}
+                    className="max-md:h-11"
+                    aria-label={`Last ${value} days`}
+                    aria-pressed={days === value}
+                    onClick={() => setDays(value)}
+                  >
+                    {value}d
+                  </Button>
+                ))}
+              </div>
+            </div>
+          </div>
+          {query.isError ? (
+            <div role="alert" className="rounded-xl border p-6 text-sm">
+              Could not load build activity.{" "}
+              <Button variant="outline" onClick={() => void query.refetch()}>
+                Retry
+              </Button>
+            </div>
+          ) : !data ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              Loading activity…
+            </p>
+          ) : (
+            <>
+              <section className="overflow-hidden rounded-xl border bg-card">
+                <div className="grid grid-cols-2 divide-x border-b">
+                  <div className="p-4 sm:px-6">
+                    <h3 className="flex items-center gap-2 text-xs text-muted-foreground">
+                      <HardDrive className="size-4" />
+                      Native builds
+                    </h3>
+                    <div className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                      <strong className="text-2xl font-semibold tabular-nums">
+                        {builds.length}
+                      </strong>
+                      <span className="text-xs text-muted-foreground">
+                        {ios} iOS · {builds.length - ios} Android
+                      </span>
+                    </div>
+                  </div>
+                  <div className="p-4 sm:px-6">
+                    <h3 className="flex items-center gap-2 text-xs text-muted-foreground">
+                      <Send className="size-4" />
+                      Submissions
+                    </h3>
+                    <div className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                      <strong className="text-2xl font-semibold tabular-nums">
+                        {submissions.length}
+                      </strong>
+                      <span className="text-xs text-muted-foreground">
+                        {flight} TestFlight · {submissions.length - flight} Play
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <div className="p-4 sm:px-6">
+                  {builds.length + submissions.length ? (
+                    <ActivityChart data={daily} />
+                  ) : (
+                    <p className="py-12 text-center text-sm text-muted-foreground">
+                      No activity for these filters.
+                    </p>
+                  )}
+                  <p className="mt-3 text-xs text-muted-foreground">
+                    UTC ·{" "}
+                    {data.rows.length === overviewLimit
+                      ? `Limited to the latest ${overviewLimit} builds across all platforms.`
+                      : "All channels."}{" "}
+                    Submissions use the recorded submission date.
+                  </p>
+                </div>
+              </section>
+              <Tabs
+                defaultValue="builds"
+                className="gap-0 rounded-xl border bg-card"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2">
+                  <TabsList variant="line" aria-label="History">
+                    <TabsTrigger value="builds" className="max-md:min-h-11">
+                      Builds ({builds.length})
+                    </TabsTrigger>
+                    <TabsTrigger value="submitted" className="max-md:min-h-11">
+                      Submissions ({submissions.length})
+                    </TabsTrigger>
+                  </TabsList>
+                  <Link
+                    to="/native-builds"
+                    search={{}}
+                    className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground max-md:min-h-11"
+                  >
+                    Native builds
+                    <ChevronRight className="size-3.5" />
+                  </Link>
+                </div>
+                <TabsContent value="builds">
+                  <History rows={builds} />
+                </TabsContent>
+                <TabsContent value="submitted">
+                  <p className="border-b px-4 py-3 text-muted-foreground">
+                    A submission records an upload. Check the store for review
+                    and tester availability.
+                  </p>
+                  <History rows={submissions} submitted />
+                </TabsContent>
+              </Tabs>
+            </>
+          )}
+        </div>
+      </main>
+    </div>
+  );
+}
