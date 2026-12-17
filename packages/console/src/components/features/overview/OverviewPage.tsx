@@ -57,7 +57,7 @@ function History({
             </span>
             <ChannelBadge
               channel={row.channel}
-              className="max-w-full truncate"
+              className="max-w-full justify-self-start truncate"
             />
             <span className="truncate max-sm:text-right">
               {submitted && row.submitted
@@ -181,7 +181,7 @@ export function OverviewPage() {
                       <HardDrive className="size-4" />
                       Native builds
                     </h3>
-                    <div className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                    <div className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 max-md:flex-col">
                       <strong className="text-2xl font-semibold tabular-nums">
                         {builds.length}
                       </strong>
@@ -195,7 +195,7 @@ export function OverviewPage() {
                       <Send className="size-4" />
                       Submissions
                     </h3>
-                    <div className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                    <div className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 max-md:flex-col">
                       <strong className="text-2xl font-semibold tabular-nums">
                         {submissions.length}
                       </strong>
@@ -227,7 +227,11 @@ export function OverviewPage() {
                 className="gap-0 rounded-xl border bg-card"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2">
-                  <TabsList variant="line" aria-label="History">
+                  <TabsList
+                    variant="line"
+                    className="max-sm:w-full max-md:min-h-11"
+                    aria-label="History"
+                  >
                     <TabsTrigger value="builds" className="max-md:min-h-11">
                       Builds ({builds.length})
                     </TabsTrigger>
@@ -241,7 +245,7 @@ export function OverviewPage() {
                   <Link
                     to="/native-builds"
                     search={{}}
-                    className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground max-md:min-h-11"
+                    className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground max-sm:hidden max-md:min-h-11"
                   >
                     Native builds
                     <ChevronRight className="size-3.5" />
