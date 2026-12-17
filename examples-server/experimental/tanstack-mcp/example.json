@@ -1,0 +1,45 @@
+{
+  "asOf": "2026-03-03T00:00:00Z",
+  "apps": [
+    {
+      "name": "Atlas",
+      "nativeBuilds": [
+        {
+          "id": "01900000-0000-7000-8000-00000000b001",
+          "platform": "ios",
+          "channel_id": "channel:YmV0YQ",
+          "created_at_ms": 1772323200000,
+          "native_app_version": "1.0.0",
+          "build_number": "18",
+          "artifact_kind": "ipa",
+          "submitted_to": "testflight"
+        },
+        {
+          "id": "01900000-0000-7000-8000-00000000b002",
+          "platform": "ios",
+          "channel_id": "channel:YmV0YQ",
+          "created_at_ms": 1772409600000,
+          "native_app_version": "1.0.1",
+          "build_number": "19",
+          "artifact_kind": "ipa",
+          "submitted_to": null
+        }
+      ],
+      "bundles": []
+    },
+    {
+      "name": "Compass",
+      "nativeBuilds": [],
+      "bundles": [
+        {
+          "id": "01900000-0000-7000-8000-00000000c001",
+          "platform": "android",
+          "channel_id": "channel:cHJvZHVjdGlvbg",
+          "created_at_ms": 1772409600000,
+          "enabled": true,
+          "rollout_cohort_count": 250
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,97 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { Client } from "@modelcontextprotocol/client";
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { afterAll, beforeAll, expect, it } from "vitest";
+
+import { createSnapshotServer } from "./server.ts";
+
+const data = JSON.parse(readFileSync("example.json", "utf8"));
+const client = new Client({ name: "test-client", version: "0.1.0" });
+const temp = mkdtempSync(join(tmpdir(), "mcp-snapshot-"));
+
+beforeAll(async () => {
+  const file = join(temp, "snapshot.json");
+  const input = structuredClone(data);
+  input.apps[0].nativeBuilds[1].artifact_storage_uri =
+    "storage://private/example";
+  writeFileSync(file, JSON.stringify(input));
+  await client.connect(
+    new StdioClientTransport({
+      command: process.execPath,
+      args: ["src/index.ts", file],
+    }),
+  );
+});
+
+afterAll(async () => {
+  try {
+    await client.close();
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+});
+
+it("offers only read-only tools over stdio", async () => {
+  const { tools } = await client.listTools();
+  expect(tools.map((tool) => tool.name).sort()).toEqual([
+    "list_apps",
+    "list_bundles",
+    "list_native_builds",
+  ]);
+  for (const tool of tools) expect(tool.annotations?.readOnlyHint).toBe(true);
+  const response = await client.callTool({ name: "list_apps", arguments: {} });
+  expect(response.structuredContent).toEqual({
+    asOf: data.asOf,
+    apps: [
+      { name: "Atlas", nativeBuilds: 2, bundles: 0 },
+      { name: "Compass", nativeBuilds: 0, bundles: 1 },
+    ],
+  });
+});
+
+it("filters by channel, sorts before limiting and drops storage locations", async () => {
+  const response = await client.callTool({
+    name: "list_native_builds",
+    arguments: { app: "Atlas", channel: "beta", limit: 1 },
+  });
+  expect(response.structuredContent).toMatchObject({
+    total: 2,
+    results: [{ channel: "beta", build_number: "19", submitted_to: null }],
+  });
+  expect(JSON.stringify(response)).not.toContain("storage://private");
+});
+
+it("keeps OTA releases separate across projects and platforms", async () => {
+  for (const [app, platform, total] of [
+    ["Atlas", "android", 0],
+    ["Compass", "ios", 0],
+    ["Compass", "android", 1],
+  ]) {
+    const response = await client.callTool({
+      name: "list_bundles",
+      arguments: { app, platform },
+    });
+    expect(response.structuredContent).toMatchObject({ app, total });
+  }
+});
+
+it.each([
+  { app: "Unknown" },
+  { app: "Atlas", limit: 51 },
+  { app: "Atlas", path: "other.json" },
+])("rejects unsupported filters %o", async (args) => {
+  const response = await client.callTool({
+    name: "list_native_builds",
+    arguments: args,
+  });
+  expect(response.isError).toBe(true);
+});
+
+it("rejects duplicate app names instead of aggregating records", () => {
+  expect(() =>
+    createSnapshotServer({ ...data, apps: [...data.apps, data.apps[0]] }),
+  ).toThrow("Duplicate app name");
+});

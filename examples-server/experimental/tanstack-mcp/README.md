@@ -1,0 +1,48 @@
+# Read-only Hot Updater snapshot over MCP
+
+This standalone experiment uses [TanStack AI's stdio server](https://tanstack.com/ai/latest/docs/mcp/server-stdio) to expose a local snapshot to an MCP client. The host chooses the file at startup. A tool cannot choose a file, run a command, contact a store or deploy anything. No model, credential or HTTP server is needed.
+
+## Run locally
+
+Use the repository's Node and pnpm versions. Run these commands in this directory. The private example has its own lockfile so it can run without installing or building the monorepo.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm test:type
+pnpm test
+```
+
+The tests start the server as a child process and query it with an MCP client. To use the synthetic fixture in a desktop client, substitute the absolute paths on your machine in its MCP settings.
+
+```json
+{
+  "mcpServers": {
+    "hot-updater-snapshot": {
+      "command": "node",
+      "args": [
+        "/absolute/path/to/tanstack-mcp/src/index.ts",
+        "/absolute/path/to/tanstack-mcp/example.json"
+      ]
+    }
+  }
+}
+```
+
+Try asking which Atlas beta build is newest and whether the snapshot records a submission. Build 19 has no recorded submission. Build 18 was submitted to TestFlight. The server cannot confirm current store processing or tester access.
+
+| Tool                 | Scope                                                               |
+| -------------------- | ------------------------------------------------------------------- |
+| `list_apps`          | All app names in the file, with native build and OTA release counts |
+| `list_native_builds` | One named app's native build records, newest first                  |
+| `list_bundles`       | One named app's OTA releases, newest first                          |
+
+The last two take an exact `app` name and optional `platform`, `channel` and `limit` (1–50, default 10). Every reply includes the snapshot time, `asOf`. Counts refer only to records in the snapshot.
+
+## Prepare a snapshot
+
+Use [example.json](./example.json) as the data contract. Supply a UTC capture time and a unique name per project. For each project, keep the fields shown in the fixture from the following CLI outputs.
+
+- `nativeBuilds` contains the non-null `nativeBuild` rows returned by [native-build find --json](<../../../docs/content/docs/(latest)/guides/native-build.mdx#find-a-build>). A lookup represents a matching build at capture time. Collect snapshots over time for history.
+- `bundles` contains rows from [bundle list --json](<../../../docs/content/docs/(latest)/guides/console.mdx>). Each row's `channel_id` is decoded with the Hot Updater protocol. An empty OTA list is valid even when native builds exist.
+
+Only include records the client is allowed to see. App names are supplied by the snapshot author. They do not authenticate users or isolate tenants. Do not copy CLI envelopes, signed links, device details or private release notes into the snapshot. Keep real files outside version control. Refresh the snapshot and restart the process to update the results.
