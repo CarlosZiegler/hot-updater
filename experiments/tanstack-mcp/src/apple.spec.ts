@@ -98,6 +98,44 @@ it("separates the expected build, the latest processed build and the App Store d
   });
   expect(JSON.stringify(result)).not.toContain("private");
 });
+it.each([true, false])(
+  "checks missing beta details and reports only confirmed access (available: %s)",
+  (available) => {
+    const id = crypto.randomUUID();
+    const recent = {
+      ...builds.data[0],
+      id,
+      attributes: { ...builds.data[0].attributes, version: "2" },
+      relationships: { preReleaseVersion: { data: { id: "v" } } },
+    };
+    const lookup = vi.fn((..._args: string[]) => {
+      if (!available) throw new Error("No details yet");
+      return {
+        data: { attributes: { internalBuildState: "IN_BETA_TESTING" } },
+      };
+    });
+    const result = queryApple(parse("status"), release, (args) => {
+      if (args[0] === "builds" && args[1] === "list")
+        return { ...builds, data: [recent, ...builds.data] };
+      if (args[1] === "build-beta-detail") return lookup(...args);
+      return fixture(args);
+    });
+    expect(lookup).toHaveBeenCalledWith(
+      "builds",
+      "build-beta-detail",
+      "view",
+      "--build-id",
+      id,
+    );
+    expect(result).toMatchObject({
+      activeInternalBuild: available ? "2" : "1",
+      appleBuild: {
+        build: "2",
+        internal: available ? "IN_BETA_TESTING" : null,
+      },
+    });
+  },
+);
 it("requires the exact named project and its release identity", () => {
   const cmd = parse("builds");
   expect(() => selectProject(cmd, [config, config])).toThrow();

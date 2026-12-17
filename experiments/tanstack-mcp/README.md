@@ -142,12 +142,20 @@ sharing and keep private snapshots outside source control.
 
 ## Apple release commands
 
+Use `overview --app Demo --apple` with a configured Apple project to include
+the upload, confirmed internal testing build and App Store selection in the
+private console. The local wrapper supplies the snapshot path. The Apple
+section includes a check time and omits account IDs, groups and credentials.
+The console reads a saved copy. Refresh the export and replace the private
+snapshot to show later changes. Keep Apple credentials on the CLI host.
+
 The optional `apple` command runs in the local CLI only. The MCP entry
 point has no release tools. Existing commands such as `builds` continue to
 read a snapshot. Use `apple builds` to query App Store Connect now.
 
 ```sh
 node src/cli.ts apple status --app Demo
+node src/cli.ts overview demo.json --app Demo --apple > overview.json
 node src/cli.ts apple builds --app Demo --limit 5
 node src/cli.ts apple uploads --app Demo
 node src/cli.ts apple submissions --app Demo

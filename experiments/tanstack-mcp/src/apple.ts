@@ -316,6 +316,40 @@ export function queryApple(cmd: AppleCommand, release: Release, run: Asc) {
               (b) => b.build === release.buildNumber && b.version === target,
             )
           : undefined);
+      // The list can omit beta details just after processing finishes.
+      if (exact?.processing === "VALID" && !exact.expired && !exact.internal) {
+        try {
+          const { data } = z
+            .object({
+              data: z.object({
+                attributes: z.object({
+                  internalBuildState: text.nullish(),
+                  externalBuildState: text.nullish(),
+                }),
+              }),
+            })
+            .parse(
+              run([
+                "builds",
+                "build-beta-detail",
+                "view",
+                "--build-id",
+                exact.id,
+              ]),
+            );
+          exact.internal = data.attributes.internalBuildState ?? null;
+          exact.external = data.attributes.externalBuildState ?? exact.external;
+        } catch {
+          // Keep the last confirmed testing build when details are unavailable.
+        }
+      }
+      const testingBuild = [exact, ...history].find(
+        (b) =>
+          b?.version === target &&
+          b.processing === "VALID" &&
+          !b.expired &&
+          b.internal === "IN_BETA_TESTING",
+      );
       const attempts = readUploads(run, release.appId, 20, release);
       const pending = attempts.find((a) => a.state === "AWAITING_UPLOAD");
       const fileCount =
@@ -346,6 +380,7 @@ export function queryApple(cmd: AppleCommand, release: Release, run: Asc) {
         expectedBuild: release.buildNumber,
         appleBuild: exact ?? null,
         latest: history[0] ?? null,
+        activeInternalBuild: testingBuild?.build ?? null,
         storeState:
           text.nullish().parse(version?.attributes.appStoreState) ?? null,
         attachedBuildId: attached?.success

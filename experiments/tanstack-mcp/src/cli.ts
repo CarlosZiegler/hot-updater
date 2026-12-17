@@ -16,7 +16,7 @@ import {
 const usage = `Usage: pnpm snapshot <command> <snapshot.json> [options]
 
   projects
-  overview --app <name>
+  overview --app <name> [--apple]  Add a live iOS status check to the saved history
   metadata --app <name>
   insights --app <name> [--platform ios|android] [--channel <name>]
   fingerprints --app <name> --from <build-id> --to <build-id>
@@ -33,9 +33,10 @@ Offline ASC validation: pnpm snapshot metadata-validate <metadata-directory>
 
 ${appleUsage}`;
 
-function run() {
+async function run() {
   const { values, positionals } = parseArgs({
     options: {
+      apple: { type: "boolean" },
       "as-of": { type: "string" },
       from: { type: "string" },
       to: { type: "string" },
@@ -47,6 +48,8 @@ function run() {
     allowPositionals: true,
   });
   const [command, file] = positionals;
+  if (values.apple && command !== "overview")
+    throw new Error("Apple status requires overview");
   if (command === "import-eas" && file && positionals.length === 2) {
     return importEas(
       values,
@@ -83,8 +86,16 @@ function run() {
   };
 
   switch (command) {
-    case "overview":
-      return snapshot.overview(projectFilter.parse(args));
+    case "overview": {
+      const { apple, ...options } = args;
+      const filter = projectFilter.parse(options);
+      const overview = snapshot.overview(filter);
+      if (!apple) return overview;
+      const { runApple } = await import("./apple-host.ts");
+      const { appleOverview } = await import("./apple-overview.ts");
+      const report = await runApple({ command: "status", app: filter.app });
+      return { ...overview, apple: appleOverview(report) };
+    }
     case "fingerprints":
       return snapshot.compare(comparison.parse(args));
     case "insights":
@@ -126,7 +137,7 @@ if (process.argv[2] === "apple") {
   console.log(usage);
 } else {
   try {
-    const result = run();
+    const result = await run();
     if (result !== undefined) console.log(JSON.stringify(result, null, 2));
   } catch {
     // Invalid flags and input records can include private data.
