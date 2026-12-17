@@ -1,0 +1,55 @@
+import { spawnSync } from "node:child_process";
+
+import { expect, it } from "vitest";
+
+function cli(...args: string[]) {
+  return spawnSync(process.execPath, ["src/cli.ts", ...args], {
+    encoding: "utf8",
+  });
+}
+
+it("lists projects and selects an exact project for one command", () => {
+  const projects = cli("projects", "example.json");
+  expect(projects.status).toBe(0);
+  expect(JSON.parse(projects.stdout).apps).toMatchObject([
+    { name: "Atlas" },
+    { name: "Compass" },
+  ]);
+  const builds = cli(
+    "builds",
+    "example.json",
+    "--app",
+    "Atlas",
+    "--limit",
+    "1",
+  );
+  expect(builds.status).toBe(0);
+  expect(JSON.parse(builds.stdout)).toMatchObject({
+    app: "Atlas",
+    total: 2,
+    results: [{ build_number: "19" }],
+  });
+  const bundles = cli(
+    "bundles",
+    "example.json",
+    "--app",
+    "Compass",
+    "--channel",
+    "beta",
+  );
+  expect(JSON.parse(bundles.stdout)).toMatchObject({ total: 0 });
+});
+
+it.each([
+  ["builds", "example.json"],
+  ["builds", "example.json", "--app", "Unknown"],
+  ["builds", "example.json", "--app", "Atlas", "--limit", "0"],
+  ["projects", "private-file.json"],
+  ["projects", "example.json", "--channel", "beta"],
+  ["deploy", "example.json"],
+])("rejects invalid requests without exposing inputs: %j", (...args) => {
+  const result = cli(...args);
+  expect(result.status).toBe(1);
+  expect(result.stdout).toBe("");
+  expect(result.stderr).not.toContain("private-file");
+});

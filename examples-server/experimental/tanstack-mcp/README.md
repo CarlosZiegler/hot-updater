@@ -46,3 +46,15 @@ Use [example.json](./example.json) as the data contract. Supply a UTC capture ti
 - `bundles` contains rows from [bundle list --json](<../../../docs/content/docs/(latest)/guides/console.mdx>). Each row's `channel_id` is decoded with the Hot Updater protocol. An empty OTA list is valid even when native builds exist.
 
 Only include records the client is allowed to see. App names are supplied by the snapshot author. They do not authenticate users or isolate tenants. Do not copy CLI envelopes, signed links, device details or private release notes into the snapshot. Keep real files outside version control. Refresh the snapshot and restart the process to update the results.
+
+## Query projects from the terminal
+
+Run the CLI in this example directory. Every command uses the same validated snapshot as the MCP server and prints JSON. Select the app on each invocation so a previous command cannot silently change the target.
+
+```sh
+pnpm snapshot projects example.json
+pnpm snapshot builds example.json --app Atlas --channel beta --limit 1
+pnpm snapshot bundles example.json --app Compass --platform android
+```
+
+A host can also restrict the server to one project by passing its exact name after the snapshot path, for example `node src/index.ts example.json Atlas`. This limits every tool, including `list_apps`. An unknown name stops startup. Keep the file itself out of reach of untrusted clients.

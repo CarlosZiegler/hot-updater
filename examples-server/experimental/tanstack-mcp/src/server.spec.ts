@@ -95,3 +95,30 @@ it("rejects duplicate app names instead of aggregating records", () => {
     createSnapshotServer({ ...data, apps: [...data.apps, data.apps[0]] }),
   ).toThrow("Duplicate app name");
 });
+
+it("lets the host restrict the MCP session to one project", async () => {
+  const scoped = new Client({ name: "scoped-client", version: "0.1.0" });
+  try {
+    await scoped.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: ["src/index.ts", "example.json", "Compass"],
+      }),
+    );
+    const response = await scoped.callTool({
+      name: "list_apps",
+      arguments: {},
+    });
+    expect(response.structuredContent).toMatchObject({
+      apps: [{ name: "Compass" }],
+    });
+    const denied = await scoped.callTool({
+      name: "list_native_builds",
+      arguments: { app: "Atlas" },
+    });
+    expect(denied.isError).toBe(true);
+    expect(JSON.stringify(denied)).not.toContain("testflight");
+  } finally {
+    await scoped.close();
+  }
+});

@@ -4,14 +4,17 @@ import { serveMCPStdio } from "@tanstack/ai-mcp/server/stdio";
 
 import { createSnapshotServer } from "./server.ts";
 
-const [path, ...extra] = process.argv.slice(2);
+const [path, app, ...extra] = process.argv.slice(2);
 if (!path || extra.length) {
-  console.error("Usage: node src/index.ts <snapshot.json>");
+  console.error("Usage: node src/index.ts <snapshot.json> [app]");
   process.exit(1);
 }
 
 try {
-  const server = createSnapshotServer(JSON.parse(readFileSync(path, "utf8")));
+  const server = createSnapshotServer(
+    JSON.parse(readFileSync(path, "utf8")),
+    app,
+  );
   serveMCPStdio(server);
 } catch {
   // Parsing errors can contain private fields from the input.
