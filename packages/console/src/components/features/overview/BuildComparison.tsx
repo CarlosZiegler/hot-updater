@@ -12,6 +12,14 @@ import {
 import type { OverviewBuild } from "@/lib/build-overview";
 import { platformLabel } from "@/lib/native-builds";
 
+function ComparisonHash({ hash }: { hash: string | null }) {
+  return hash ? (
+    <HashValueDisplay value={hash} />
+  ) : (
+    <span className="text-muted-foreground">Not recorded</span>
+  );
+}
+
 function BuildPicker({
   label,
   rows,
@@ -102,11 +110,7 @@ export function BuildComparison({ rows }: { rows: OverviewBuild[] }) {
           <div className="grid grid-cols-2 gap-3">
             {[a, b].map((row) => (
               <div key={row.id} className="min-w-0">
-                {row[field] ? (
-                  <HashValueDisplay value={row[field]} />
-                ) : (
-                  <span className="text-muted-foreground">Not recorded</span>
-                )}
+                <ComparisonHash hash={row[field]} />
               </div>
             ))}
           </div>
