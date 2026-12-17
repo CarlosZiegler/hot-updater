@@ -49,7 +49,7 @@ merges. Run the upstream checks and attach synthetic examples for UI changes.
 | Area | Source commits | Prerequisite |
 | --- | --- | --- |
 | Project switcher | `0c40262`, `d744d6c` | Optional workspace on the signed-in principal |
-| Member management | `d2dd35a` | Switcher and compatible host |
+| Member management | `d2dd35a`, `c4d2629` | Switcher and compatible host |
 | Activity chart | `f01aebf`, `395892f` | Bklit license and the chart dependencies |
 | Overview | `3d8d2c8` | Activity chart |
 | Build comparison | `527a178`, `41f69ab`, `1459d3f` | Overview |
@@ -69,4 +69,4 @@ when combining console changes.
 
 Host contributions follow a separate sequence in the companion repository.
 Persistent D1 sessions (`6c3601b`) precede project access (`98c0b27`) and
-invitations (`ce2a010`). The joint Worker build (`0a61c14`) belongs to the fork.
+invitations (`ce2a010`, `f038aaf`). The joint Worker build (`0a61c14`) belongs to the fork.
