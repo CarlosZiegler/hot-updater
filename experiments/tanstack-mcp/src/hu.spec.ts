@@ -316,7 +316,7 @@ it("lists accessible organizations and keeps subsequent commands on the linked a
   await run("builds");
   expect(requests.slice(-2)).toEqual([
     { action: "projects", accountId: "org-two" },
-    { action: "details", appId: project.id },
+    { action: "details", accountId: "org-two", appId: project.id },
   ]);
   state.accountId = "org-one";
   await expect(run("builds")).rejects.toThrow("requested account");

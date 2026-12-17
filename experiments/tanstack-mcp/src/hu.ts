@@ -335,12 +335,14 @@ function releasePlan(
 async function release(
   host: Runtime,
   session: Session,
+  accountId: string | undefined,
   project: z.output<typeof app>,
   write: Write,
 ) {
   const plan = releasePlan(host, session.origin, project, write);
   const summary = {
     project: project.slug,
+    accountId,
     operation: write.action,
     preview: await plan.preview(),
   };
@@ -350,6 +352,7 @@ async function release(
   const start = z.object({ id }).parse(
     await post(host, session, {
       action: write.action,
+      accountId,
       appId,
       production: plan.production,
     }),
@@ -361,6 +364,7 @@ async function release(
   try {
     await post(host, session, {
       action: "finish",
+      accountId,
       appId,
       id: start.id,
       success,
@@ -604,7 +608,7 @@ export async function runHu(args: string[], host: Runtime = runtime()) {
     throw new HuError("Invalid project link for this console.");
   const appId = project.id;
   if (command === "build" || command === "submit" || command === "update") {
-    return release(host, session, project, {
+    return release(host, session, state.accountId, project, {
       action: command,
       confirm: !!options.confirm,
       build: options.build,
@@ -614,6 +618,7 @@ export async function runHu(args: string[], host: Runtime = runtime()) {
   if (command === "env") {
     const data = await post(host, session, {
       action: "pull",
+      accountId: state.accountId,
       appId,
       environment: options.stage,
     });
@@ -621,7 +626,11 @@ export async function runHu(args: string[], host: Runtime = runtime()) {
   }
   return details(
     command,
-    await post(host, session, { action: "details", appId }),
+    await post(host, session, {
+      action: "details",
+      accountId: state.accountId,
+      appId,
+    }),
   );
 }
 
