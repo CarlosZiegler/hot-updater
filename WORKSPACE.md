@@ -70,3 +70,19 @@ when combining console changes.
 Host contributions follow a separate sequence in the companion repository.
 Persistent D1 sessions (`6c3601b`) precede project access (`98c0b27`) and
 invitations (`ce2a010`, `f038aaf`). The joint Worker build (`0a61c14`) belongs to the fork.
+
+## Isolated preview series
+
+Keep these fork features separate from the organization and chart contributions.
+
+| Change | UI or CLI commit | Host commit |
+| --- | --- | --- |
+| Provisioned sign-in for private trials | `52ecdb0` | `6ea5bef` |
+| Build history without downloads or store claims | `25729c8` | `9e56fb1` |
+| Import EAS store history and export a summary | `7bf4bed` | None |
+
+Use the [snapshot CLI](experiments/tanstack-mcp/README.md) to prepare one
+summary per host. The private snapshot contains real IDs and fingerprints.
+The overview projection drops IDs and replaces fingerprints with comparison
+groups. It still includes versions, dates and channel names. Use synthetic
+projects for public screenshots and never attach a private export to a PR.
