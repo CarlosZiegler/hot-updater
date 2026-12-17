@@ -2,7 +2,7 @@ import { toolDefinition } from "@tanstack/ai";
 import { createMCPServer } from "@tanstack/ai-mcp/server";
 import { z } from "zod";
 
-import { filters, openSnapshot } from "./snapshot.ts";
+import { comparison, filters, openSnapshot } from "./snapshot.ts";
 
 const metadata = {
   annotations: { readOnlyHint: true, openWorldHint: false },
@@ -14,6 +14,13 @@ export function createSnapshotServer(input: unknown, onlyApp?: string) {
     name: "hot-updater-snapshot",
     version: "0.1.0",
     tools: [
+      toolDefinition({
+        name: "compare_fingerprints",
+        description:
+          "Compare two native build IDs for the same app and platform. Unknown means a missing fingerprint. Matching hashes do not guarantee a cache hit or OTA delivery.",
+        inputSchema: comparison,
+        metadata,
+      }).server(snapshot.compare),
       toolDefinition({
         name: "list_apps",
         description:

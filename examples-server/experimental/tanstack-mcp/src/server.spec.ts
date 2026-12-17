@@ -38,6 +38,7 @@ afterAll(async () => {
 it("offers only read-only tools over stdio", async () => {
   const { tools } = await client.listTools();
   expect(tools.map((tool) => tool.name).sort()).toEqual([
+    "compare_fingerprints",
     "list_apps",
     "list_bundles",
     "list_native_builds",
@@ -155,4 +156,53 @@ it("orders by recorded submission time and keeps unknown times last", () => {
       results: [{ build_number: "18" }],
     });
   }
+});
+
+const comparison = {
+  app: "Atlas",
+  from: data.apps[0].nativeBuilds[0].id,
+  to: data.apps[0].nativeBuilds[1].id,
+};
+
+it("compares fingerprints only within a named project", async () => {
+  const request = { name: "compare_fingerprints", arguments: comparison };
+  expect((await client.callTool(request)).structuredContent).toEqual({
+    ...comparison,
+    asOf: data.asOf,
+    platform: "ios",
+    status: "different",
+    sameChannel: true,
+  });
+  const denied = await client.callTool({
+    ...request,
+    arguments: { ...comparison, app: "Compass" },
+  });
+  expect(denied.isError).toBe(true);
+});
+
+it("distinguishes missing fingerprints from equal hashes and separate channels", () => {
+  const input = structuredClone(data);
+  const [before, after] = input.apps[0].nativeBuilds;
+  before.channel_id = input.apps[1].bundles[0].channel_id;
+  before.fingerprint_hash = after.fingerprint_hash;
+  expect(openSnapshot(input).compare(comparison)).toMatchObject({
+    status: "same",
+    sameChannel: false,
+  });
+  delete before.fingerprint_hash;
+  after.fingerprint_hash = null;
+  expect(openSnapshot(input).compare(comparison).status).toBe("unknown");
+});
+
+it("refuses ambiguous or cross-platform comparisons", () => {
+  const input = structuredClone(data);
+  const entries = input.apps[0].nativeBuilds;
+  entries[0].platform = "android";
+  expect(() => openSnapshot(input).compare(comparison)).toThrow(
+    "same platform",
+  );
+  entries.push(entries[0]);
+  expect(() => openSnapshot(input).compare(comparison)).toThrow(
+    "one matching build",
+  );
 });

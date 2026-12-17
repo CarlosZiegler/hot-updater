@@ -68,3 +68,17 @@ it("lists recorded submissions for a single project in the terminal", () => {
     results: [{ submitted_to: "testflight", build_number: "18" }],
   });
 });
+
+it("compares selected build IDs on the same platform", () => {
+  const result = cli(
+    "fingerprints",
+    "example.json",
+    "--app",
+    "Atlas",
+    "--from",
+    "01900000-0000-7000-8000-00000000b001",
+    "--to",
+    "01900000-0000-7000-8000-00000000b002",
+  );
+  expect(JSON.parse(result.stdout)).toMatchObject({ status: "different" });
+});

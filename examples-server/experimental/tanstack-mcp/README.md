@@ -66,3 +66,13 @@ pnpm snapshot submissions example.json --app Atlas --platform ios
 ```
 
 The MCP tool `list_submissions` accepts the same filters as `list_native_builds`. Include the optional `submitted_at_ms` and `submitted_version` from the native build record. This view shows the latest recorded destination per build, sorted by submission time with missing times last. It excludes builds with no recorded submission. A missing record tells you nothing about uploads made by other tools.
+
+## Compare native fingerprints
+
+```sh
+pnpm snapshot fingerprints example.json --app Atlas \
+  --from 01900000-0000-7000-8000-00000000b001 \
+  --to 01900000-0000-7000-8000-00000000b002
+```
+
+Include the optional `fingerprint_hash` in each native build. Use `compare_fingerprints` with `app`, `from` and `to` in MCP. Both IDs must identify one build each in that app on the same platform. The result gives `same`, `different` or `unknown` (missing fingerprint), and reports whether the channels match separately. Hash equality by itself cannot predict OTA delivery or cache reuse.

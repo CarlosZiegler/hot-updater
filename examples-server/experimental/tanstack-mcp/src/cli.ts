@@ -1,11 +1,12 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 
-import { filters, openSnapshot } from "./snapshot.ts";
+import { comparison, filters, openSnapshot } from "./snapshot.ts";
 
 const usage = `Usage: pnpm snapshot <command> <snapshot.json> [options]
 
   projects
+  fingerprints --app <name> --from <build-id> --to <build-id>
   builds --app <name> [filters]
   submissions --app <name> [filters]
   bundles --app <name> [filters]
@@ -16,6 +17,8 @@ App selection is exact and applies only to this command.`;
 function run() {
   const { values, positionals } = parseArgs({
     options: {
+      from: { type: "string" },
+      to: { type: "string" },
       app: { type: "string" },
       platform: { type: "string" },
       channel: { type: "string" },
@@ -34,6 +37,8 @@ function run() {
   };
 
   switch (command) {
+    case "fingerprints":
+      return snapshot.compare(comparison.parse(args));
     case "projects":
       if (Object.keys(args).length) throw new Error("Unexpected options");
       return snapshot.listApps();

@@ -16,6 +16,10 @@ const row = z.object({
 const build = row.extend({
   native_app_version: z.string().max(255).nullable(),
   build_number: z.string().max(64).nullable(),
+  fingerprint_hash: z
+    .string()
+    .regex(/^[A-Za-z0-9._-]{1,255}$/)
+    .nullish(),
   artifact_kind: z.enum(["ipa", "app", "apk", "aab"]),
   submitted_to: z.string().max(64).nullable(),
   submitted_at_ms: z.int().nonnegative().nullish(),
@@ -44,6 +48,12 @@ export const filters = z.strictObject({
   platform: platform.optional(),
   limit: z.int().min(1).max(50).optional(),
 });
+export const comparison = z.strictObject({
+  app,
+  from: z.uuid(),
+  to: z.uuid(),
+});
+
 export function openSnapshot(input: unknown, onlyApp?: string) {
   const { asOf, apps } = snapshot.parse(input);
   if (new Set(apps.map(({ name }) => name)).size !== apps.length) {
@@ -59,6 +69,35 @@ export function openSnapshot(input: unknown, onlyApp?: string) {
     const entry = projects.find((item) => item.name === name);
     if (!entry) throw new Error("Unknown app. Check list_apps.");
     return entry;
+  }
+
+  function compare({ app, from, to }: z.output<typeof comparison>) {
+    const { nativeBuilds } = project(app);
+    function find(id: string) {
+      const builds = nativeBuilds.filter((record) => record.id === id);
+      if (builds.length !== 1)
+        throw new Error("Expected one matching build in this app.");
+      return builds[0];
+    }
+    const before = find(from);
+    const after = find(to);
+    if (before.platform !== after.platform)
+      throw new Error("Choose builds on the same platform.");
+    const status =
+      !before.fingerprint_hash || !after.fingerprint_hash
+        ? "unknown"
+        : before.fingerprint_hash === after.fingerprint_hash
+          ? "same"
+          : "different";
+    return {
+      asOf,
+      app,
+      platform: before.platform,
+      from,
+      to,
+      status,
+      sameChannel: before.channel_id === after.channel_id,
+    };
   }
 
   function select(
@@ -98,5 +137,6 @@ export function openSnapshot(input: unknown, onlyApp?: string) {
       })),
     }),
     select,
+    compare,
   };
 }
