@@ -5,6 +5,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/components/ui/button", () => ({
@@ -21,6 +22,56 @@ afterEach(() => {
 });
 
 describe("ConsoleAccessPage", () => {
+  it("blocks password submission before hydration and never defaults to a GET", () => {
+    const page = document.createElement("div");
+    page.innerHTML = renderToStaticMarkup(
+      <ConsoleAccessPage
+        access={{ status: "unauthenticated" }}
+        providers={["password"]}
+      />,
+    );
+    expect(page.querySelector("form")?.method).toBe("post");
+    expect(page.querySelector("form")?.getAttribute("action")).toBe(
+      "/api/auth/sign-in/email",
+    );
+    expect(page.querySelectorAll("input:disabled")).toHaveLength(2);
+    expect(page.querySelector("button")?.disabled).toBe(true);
+  });
+
+  it("only sends credentials to the local sign-in handler and hides raw errors", async () => {
+    const request = vi.fn(
+      async () => new Response("private detail", { status: 401 }),
+    );
+    vi.stubGlobal("fetch", request);
+    render(
+      <ConsoleAccessPage
+        access={{ status: "unauthenticated" }}
+        providers={["password"]}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Email"), {
+      target: { value: "demo@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "fake" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Sign-in failed",
+    );
+    expect(request).toHaveBeenCalledWith(
+      "/api/auth/sign-in/email",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          email: "demo@example.com",
+          password: "fake",
+          rememberMe: false,
+        }),
+      }),
+    );
+  });
+
   it("sends JSON when signing a forbidden identity out of a strict auth handler", async () => {
     const reload = vi.fn();
     vi.stubGlobal(

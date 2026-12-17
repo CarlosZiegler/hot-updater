@@ -30,8 +30,9 @@ export const getConsoleAccess = (request: Request): Promise<ConsoleAccess> => {
 
 export const getConsoleAuthProviders = async (
   request: Request,
-): Promise<readonly ConsoleAuthProvider[]> => {
+): Promise<readonly (ConsoleAuthProvider | "password")[]> => {
   const adapter = await getConsoleAuthAdapter();
+  if (adapter.isPasswordEnabled?.(request)) return ["password"];
   return adapter.getProviders(request);
 };
 

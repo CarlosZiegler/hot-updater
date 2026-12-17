@@ -2,13 +2,14 @@ import { useEffect, useState } from "react";
 
 import { HotUpdaterLogo } from "@/components/HotUpdaterLogo";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 
 import type { ConsoleAccess, ConsoleAuthProvider } from "../index";
 import { changeOrganization } from "./features/workspaces/organization";
 
 type ConsoleAccessPageProps = {
   readonly access: Exclude<ConsoleAccess, { status: "authorized" }>;
-  readonly providers: readonly ConsoleAuthProvider[];
+  readonly providers: readonly (ConsoleAuthProvider | "password")[];
 };
 
 const providerLabel: Record<ConsoleAuthProvider, string> = {
@@ -68,6 +69,39 @@ export function ConsoleAccessPage({
     );
   }, []);
   const [error, setError] = useState<string | null>(null);
+
+  const [ready, setReady] = useState(false);
+  useEffect(() => setReady(true), []);
+  const [submitting, setSubmitting] = useState(false);
+  const signInWithPassword = async (
+    event: React.FormEvent<HTMLFormElement>,
+  ) => {
+    event.preventDefault();
+    if (submitting) return;
+    setSubmitting(true);
+    setError(null);
+    const fields = new FormData(event.currentTarget);
+    try {
+      const response = await fetch("/api/auth/sign-in/email", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: fields.get("email"),
+          password: fields.get("password"),
+          rememberMe: false,
+        }),
+      });
+      if (!response.ok) {
+        setError("Sign-in failed. Check your email and password.");
+        return;
+      }
+      window.location.assign(signInCallbackURL(window.location));
+    } catch {
+      setError("Could not reach the console. Try again.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   const signIn = async (provider: ConsoleAuthProvider) => {
     setPendingProvider(provider);
@@ -180,26 +214,61 @@ export function ConsoleAccessPage({
               {signingOut ? "Signing out…" : "Sign out"}
             </Button>
           </div>
+        ) : providers.includes("password") ? (
+          <form
+            method="post"
+            action="/api/auth/sign-in/email"
+            className="grid gap-3 text-sm"
+            onSubmit={signInWithPassword}
+          >
+            <label htmlFor="login-email" className="grid gap-1">
+              Email
+              <Input
+                disabled={!ready}
+                id="login-email"
+                name="email"
+                type="email"
+                autoComplete="username"
+                required
+              />
+            </label>
+            <label htmlFor="login-password" className="grid gap-1">
+              Password
+              <Input
+                disabled={!ready}
+                id="login-password"
+                name="password"
+                type="password"
+                autoComplete="current-password"
+                required
+              />
+            </label>
+            <Button disabled={!ready || submitting} size="lg" type="submit">
+              {submitting ? "Signing in…" : "Sign in"}
+            </Button>
+          </form>
         ) : providers.length === 0 ? (
           <p className="text-muted-foreground text-sm">
             No OAuth provider is configured for this console.
           </p>
         ) : (
           <div className="grid gap-2">
-            {providers.map((provider) => (
-              <Button
-                className="w-full"
-                disabled={pendingProvider !== null}
-                key={provider}
-                onClick={() => void signIn(provider)}
-                size="lg"
-                variant="outline"
-              >
-                {pendingProvider === provider
-                  ? "Redirecting…"
-                  : `Continue with ${providerLabel[provider]}`}
-              </Button>
-            ))}
+            {providers
+              .filter((provider) => provider !== "password")
+              .map((provider) => (
+                <Button
+                  className="w-full"
+                  disabled={pendingProvider !== null}
+                  key={provider}
+                  onClick={() => void signIn(provider)}
+                  size="lg"
+                  variant="outline"
+                >
+                  {pendingProvider === provider
+                    ? "Redirecting…"
+                    : `Continue with ${providerLabel[provider]}`}
+                </Button>
+              ))}
           </div>
         )}
 

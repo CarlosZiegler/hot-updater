@@ -38,6 +38,7 @@ export type ConsoleAccess =
 export type ConsoleAuthAdapter = Readonly<{
   handle(request: Request): Promise<Response>;
   getAccess(request: Request): Promise<ConsoleAccess>;
+  isPasswordEnabled?(request: Request): boolean;
   getProviders(request: Request): Promise<readonly ConsoleAuthProvider[]>;
 }>;
 
