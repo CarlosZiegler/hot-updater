@@ -6,7 +6,7 @@ import { type ReactNode, useId, useState } from "react";
 
 import { QrCode } from "@/components/QrCode";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { tabsListVariants } from "@/components/ui/tabs";
@@ -409,7 +409,9 @@ function OtherWaysToInstall({ children }: { readonly children: ReactNode }) {
   const id = useId();
   return (
     <div className="flex min-w-0 flex-col gap-3 border-t pt-3">
-      <button
+      <Button
+        variant="inline"
+        size="inline"
         aria-controls={id}
         aria-expanded={open}
         className="group/other -mx-1 flex min-h-11 items-center gap-1.5 self-start rounded-md px-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none sm:min-h-8"
@@ -421,7 +423,7 @@ function OtherWaysToInstall({ children }: { readonly children: ReactNode }) {
           className="size-3.5 shrink-0 transition-transform group-aria-expanded/other:rotate-90 motion-reduce:transition-none"
         />
         Other ways to install
-      </button>
+      </Button>
       <div hidden={!open} id={id}>
         {children}
       </div>

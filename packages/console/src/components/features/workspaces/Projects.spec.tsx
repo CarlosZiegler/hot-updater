@@ -132,7 +132,7 @@ it("switches projects, clears operation state and hides management for viewers",
   expect(window.location.search).toBe("?app=north");
   expect(screen.getByDisplayValue("north")).toBeDefined();
   fireEvent.click(screen.getByRole("button", { name: "CLI" }));
-  expect(screen.getByText("hu projects link north")).toBeDefined();
+  expect(screen.getByDisplayValue("hu projects link north")).toBeDefined();
   expect(screen.queryByRole("button", { name: "Members" })).toBeNull();
   expect(screen.queryByText("Project access")).toBeNull();
   expect(screen.queryByRole("button", { name: "Invite member" })).toBeNull();

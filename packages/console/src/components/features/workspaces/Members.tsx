@@ -23,6 +23,7 @@ import {
   inviteLink,
   loadOrganization,
 } from "./organization";
+import { WorkspaceSkeleton } from "./WorkspaceUI";
 
 export function Members({ project }: { project: ConsoleProject }) {
   const { organizationId } = project;
@@ -114,7 +115,7 @@ export function Members({ project }: { project: ConsoleProject }) {
               </Button>
             </div>
           ) : group.isPending ? (
-            <p role="status">Loading members…</p>
+            <WorkspaceSkeleton label="Loading members…" />
           ) : (
             <>
               {group.data.invitations.length > 0 ? (

@@ -1,5 +1,7 @@
 import { toast } from "sonner";
 
+import { Button } from "@/components/ui/button";
+
 /**
  * A hash shortened to its prefix, as git shows a commit: never cut in the
  * middle, the full value on hover, and copied on click.
@@ -27,7 +29,9 @@ export function ShortHash({
     }
   };
   return (
-    <button
+    <Button
+      variant="inline"
+      size="inline"
       aria-label={`Copy the ${label} ${value}`}
       className="relative cursor-copy rounded-sm font-mono after:absolute after:-inset-x-2 after:-inset-y-4 sm:after:hidden text-xs whitespace-nowrap tabular-nums underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
       onClick={(event) => {
@@ -39,6 +43,6 @@ export function ShortHash({
       type="button"
     >
       {shown}
-    </button>
+    </Button>
   );
 }

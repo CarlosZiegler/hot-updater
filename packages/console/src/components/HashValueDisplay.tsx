@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
@@ -76,7 +77,9 @@ export function HashValueDisplay({
       <TooltipTrigger
         closeOnClick={!hint}
         render={
-          <button
+          <Button
+            variant="inline"
+            size="inline"
             type="button"
             aria-label={`Copy full value: ${value}`}
             translate="no"

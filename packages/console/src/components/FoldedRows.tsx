@@ -95,7 +95,9 @@ function FoldButton({
     />
   );
   return (
-    <button
+    <Button
+      variant="inline"
+      size="inline"
       aria-controls={panelId}
       aria-expanded={open}
       className={cn(
@@ -115,7 +117,7 @@ function FoldButton({
         chevron
       )}
       {label}
-    </button>
+    </Button>
   );
 }
 

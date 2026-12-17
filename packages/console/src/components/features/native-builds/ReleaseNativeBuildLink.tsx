@@ -4,6 +4,7 @@ import { ArrowUpRight } from "lucide-react";
 
 import { BuiltinBundleDisplay } from "@/components/BuiltinBundleDisplay";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   type ReleaseNativeBuildInput,
@@ -97,13 +98,15 @@ export function ReleaseNativeBuildLink({
       ) : query.isError ? (
         <span className="text-xs text-muted-foreground">
           Couldn't load the scope's native build.{" "}
-          <button
+          <Button
+            variant="inline"
+            size="inline"
             className="underline underline-offset-4"
             onClick={() => void query.refetch()}
             type="button"
           >
             Retry
-          </button>
+          </Button>
         </span>
       ) : (
         <span className="text-xs text-muted-foreground">

@@ -97,10 +97,10 @@ describe("UpdateFailures", () => {
     expect(within(card).queryByText(/previous period/)).toBeNull();
 
     const row = within(card).getByLabelText("Download · HTTP error", {
-      selector: "summary",
+      selector: "button",
     });
     fireEvent.click(row);
-    expect(row.closest("details")?.open).toBe(true);
+    expect(row.getAttribute("aria-expanded")).toBe("true");
     const details = within(card).getByRole("list", {
       name: "Download · HTTP error details",
     });
@@ -110,13 +110,13 @@ describe("UpdateFailures", () => {
     expect(within(details).getByText("HTTP 404")).toBeDefined();
     expect(
       within(card).getByLabelText("Unknown stage · No reason reported", {
-        selector: "summary",
+        selector: "button",
       }),
     ).toBeDefined();
     expect(within(card).getByText("75.0%")).toBeDefined();
     expect(within(card).queryByText(/exit reason/i)).toBeNull();
     fireEvent.click(row);
-    expect(row.closest("details")?.open).toBe(false);
+    expect(row.getAttribute("aria-expanded")).toBe("false");
   });
 
   it("marks failure counts as at least what they say when an hour was read only in part", () => {
@@ -161,7 +161,7 @@ describe("UpdateFailures", () => {
     ).toBeNull();
     expect(within(table).queryByText("75.0%")).toBeNull();
     const row = within(table).getByLabelText("Download · HTTP error", {
-      selector: "summary",
+      selector: "button",
     });
     expect(row.closest("tr")?.textContent).toContain("≥3");
     fireEvent.click(row);
@@ -306,7 +306,7 @@ describe("UpdateFailures", () => {
     });
     fireEvent.click(
       within(table).getByLabelText("Update check · No reason reported", {
-        selector: "summary",
+        selector: "button",
       }),
     );
     expect(within(table).getByText("No details reported")).toBeDefined();

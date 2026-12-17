@@ -14,6 +14,7 @@ import { ConsoleAccessPage } from "@/components/ConsoleAccessPage";
 import { NotFoundPage } from "@/components/NotFoundPage";
 import { SchemaMigrationRequired } from "@/components/SchemaMigrationRequired";
 import { ThemeProvider } from "@/components/ThemeProvider";
+import { Button } from "@/components/ui/button";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -222,9 +223,9 @@ function GuestConsole() {
       <header className="flex justify-between border-b p-4 text-sm">
         <a href="/projects">Hot Updater · Projects</a>
         {error && <span role="alert">Sign-out failed.</span>}
-        <button type="button" onClick={() => void logout()}>
+        <Button variant="outline" type="button" onClick={() => void logout()}>
           Sign out
-        </button>
+        </Button>
       </header>
       <a className="m-auto underline" href="/projects">
         Open your projects

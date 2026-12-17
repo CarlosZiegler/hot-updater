@@ -11,6 +11,11 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -160,14 +165,14 @@ function FailureRow({
   return (
     <TableRow className="[&>td]:px-2 [&>td]:py-3 [&>td]:align-top sm:[&>td]:px-4">
       <TableCell className="whitespace-normal">
-        <details className="group/failure">
-          <summary
+        <Collapsible className="group/failure">
+          <CollapsibleTrigger
             aria-label={label}
-            className="flex min-h-11 w-fit max-w-full cursor-pointer list-none items-center gap-3 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden"
+            className="flex min-h-11 w-fit max-w-full cursor-pointer list-none items-center gap-3 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <ChevronRight
               aria-hidden="true"
-              className="size-4 shrink-0 text-muted-foreground group-open/failure:rotate-90"
+              className="size-4 shrink-0 text-muted-foreground group-data-open/failure:rotate-90"
             />
             <span className="flex min-w-0 flex-col gap-1">
               <span className="text-xs text-muted-foreground">
@@ -177,32 +182,34 @@ function FailureRow({
                 {failureReasonLabel(failure.reason)}
               </span>
             </span>
-          </summary>
-          <ul
-            aria-label={`${label} details`}
-            className="mt-3 flex flex-col gap-3 rounded-md border bg-muted/20 p-3 text-sm"
-          >
-            {failure.details.map((detail) => {
-              const parts = failureDetailParts(detail);
-              return (
-                <li
-                  key={JSON.stringify(detail)}
-                  className="flex justify-between gap-4"
-                >
-                  <span className="wrap-anywhere">
-                    {parts.length === 0
-                      ? "No details reported"
-                      : parts.join(" · ")}
-                  </span>
-                  <span className="shrink-0 font-medium tabular-nums">
-                    {atLeast}
-                    {detail.events.toLocaleString()}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        </details>
+          </CollapsibleTrigger>
+          <CollapsibleContent keepMounted>
+            <ul
+              aria-label={`${label} details`}
+              className="mt-3 flex flex-col gap-3 rounded-md border bg-muted/20 p-3 text-sm"
+            >
+              {failure.details.map((detail) => {
+                const parts = failureDetailParts(detail);
+                return (
+                  <li
+                    key={JSON.stringify(detail)}
+                    className="flex justify-between gap-4"
+                  >
+                    <span className="wrap-anywhere">
+                      {parts.length === 0
+                        ? "No details reported"
+                        : parts.join(" · ")}
+                    </span>
+                    <span className="shrink-0 font-medium tabular-nums">
+                      {atLeast}
+                      {detail.events.toLocaleString()}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          </CollapsibleContent>
+        </Collapsible>
       </TableCell>
       <TableCell className="text-right tabular-nums">
         <span className="inline-flex min-h-11 items-center text-sm font-medium">

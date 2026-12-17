@@ -218,10 +218,11 @@ describe("Insights event details", () => {
       screen.getByText(`Update check failed: ${message} · catalog`),
     ).toBeDefined();
     expect(screen.queryByText(/Unknown reason/)).toBeNull();
-    const disclosure = screen.getByText("Stack trace").closest("details")!;
-    expect(disclosure.open).toBe(false);
+    const trigger = screen.getByRole("button", { name: "Stack trace" });
+    const disclosure = trigger.closest('[data-slot="collapsible"]')!;
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(screen.getByText("Stack trace"));
-    expect(disclosure.open).toBe(true);
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
     expect(disclosure.querySelector("pre")?.textContent).toBe(stack);
     view.rerender(
       <EventTypeDetails

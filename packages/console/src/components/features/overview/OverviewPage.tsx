@@ -11,6 +11,7 @@ import { useState } from "react";
 
 import { ChannelBadge } from "@/components/ChannelBadge";
 import { storeTrackLabels } from "@/components/features/native-builds/StoreSubmission";
+import { WorkspaceSkeleton } from "@/components/features/workspaces/WorkspaceUI";
 import { PlatformLabel } from "@/components/PlatformIcon";
 import { RelativeTime } from "@/components/RelativeTime";
 import { Button } from "@/components/ui/button";
@@ -193,9 +194,7 @@ export function OverviewPage() {
               </Button>
             </div>
           ) : !data ? (
-            <p role="status" className="text-sm text-muted-foreground">
-              Loading activity…
-            </p>
+            <WorkspaceSkeleton summary label="Loading activity…" />
           ) : (
             <>
               {data.apple && platform !== "android" && (

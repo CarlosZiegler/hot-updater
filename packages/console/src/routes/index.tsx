@@ -246,27 +246,31 @@ function ReleaseFilterToolbar({
       {search.artifactId ? (
         <Badge className="max-w-48 gap-1 max-sm:order-3" variant="secondary">
           Artifact filter
-          <button
+          <Button
+            variant="inline"
+            size="inline"
             aria-label="Clear artifact filter"
             className="relative rounded-sm after:absolute after:-inset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:after:hidden"
             onClick={() => onChange({ artifactId: undefined })}
             type="button"
           >
             <X className="size-3" />
-          </button>
+          </Button>
         </Badge>
       ) : null}
       {search.scopeKey ? (
         <Badge className="max-w-48 gap-1 max-sm:order-3" variant="secondary">
           Target filter
-          <button
+          <Button
+            variant="inline"
+            size="inline"
             aria-label="Clear target filter"
             className="relative rounded-sm after:absolute after:-inset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:after:hidden"
             onClick={() => onChange({ scopeKey: undefined })}
             type="button"
           >
             <X className="size-3" />
-          </button>
+          </Button>
         </Badge>
       ) : null}
       {clearable ? (
@@ -342,7 +346,9 @@ function ReleaseName({
       label={release.label}
       part={labelOnly ? "label" : undefined}
       labelAs={
-        <button
+        <Button
+          variant="inline"
+          size="inline"
           aria-label={`Open details for ID ${release.id}`}
           className="min-w-0 rounded-sm text-left text-foreground transition-colors underline-offset-4 hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           onClick={onOpen}

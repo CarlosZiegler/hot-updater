@@ -270,7 +270,9 @@ function ChannelFilterButton({
   readonly onChannel: (channel: string) => void;
 }) {
   return (
-    <button
+    <Button
+      variant="inline"
+      size="inline"
       aria-label={`Show the builds that embed ${channel}`}
       className="relative flex max-w-full min-w-0 rounded-md text-left after:absolute after:-inset-x-1 after:-inset-y-[11px] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:after:hidden"
       onClick={() => onChannel(channel)}
@@ -279,7 +281,7 @@ function ChannelFilterButton({
     >
       {/* A long channel ends in an ellipsis; its tooltip and label name it. */}
       <ChannelBadge channel={channel} className="block max-w-32 truncate" />
-    </button>
+    </Button>
   );
 }
 

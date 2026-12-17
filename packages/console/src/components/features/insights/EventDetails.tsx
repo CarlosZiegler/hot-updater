@@ -17,6 +17,11 @@ import { InstallIdDisplay } from "@/components/InstallIdDisplay";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import {
   Empty,
   EmptyDescription,
   EmptyHeader,
@@ -190,9 +195,9 @@ export function EventTimestamp({
   const date = new Date(value);
   const localTime = formatInsightsTimestamp(value, formatter);
   return (
-    <details className="group/time">
-      <summary
-        className={`cursor-pointer list-none rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/30 [&::-webkit-details-marker]:hidden ${touch ? "flex min-h-11 items-center" : ""}`}
+    <Collapsible className="group/time">
+      <CollapsibleTrigger
+        className={`cursor-pointer list-none rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/30 ${touch ? "flex min-h-11 items-center" : ""}`}
       >
         <span className="flex items-center gap-1">
           <time dateTime={date.toISOString()} className="whitespace-nowrap">
@@ -200,14 +205,16 @@ export function EventTimestamp({
           </time>
           <ChevronDown
             aria-hidden="true"
-            className="size-3 text-muted-foreground group-open/time:rotate-180"
+            className="size-3 text-muted-foreground group-data-open/time:rotate-180"
           />
         </span>
-      </summary>
-      <p className="mt-2 text-muted-foreground">
-        {date.toISOString().replace("T", " ").replace("Z", " UTC")}
-      </p>
-    </details>
+      </CollapsibleTrigger>
+      <CollapsibleContent keepMounted>
+        <p className="mt-2 text-muted-foreground">
+          {date.toISOString().replace("T", " ").replace("Z", " UTC")}
+        </p>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 
@@ -424,14 +431,16 @@ export function EventTypeDetails({ event }: { readonly event: EventDetail }) {
       </p>
       {event.httpResponse ? <HttpResponseDetails event={event} /> : null}
       {event.type === "UPDATE_FAILED" && event.failure?.errorStack ? (
-        <details className="w-full max-w-56 text-xs">
-          <summary className="cursor-pointer text-muted-foreground">
+        <Collapsible className="w-full max-w-56 text-xs">
+          <CollapsibleTrigger className="flex items-center gap-2 text-left after:content-['＋'] aria-expanded:after:content-['−'] cursor-pointer text-muted-foreground">
             Stack trace
-          </summary>
-          <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap wrap-anywhere font-mono">
-            {event.failure.errorStack}
-          </pre>
-        </details>
+          </CollapsibleTrigger>
+          <CollapsibleContent keepMounted>
+            <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap wrap-anywhere font-mono">
+              {event.failure.errorStack}
+            </pre>
+          </CollapsibleContent>
+        </Collapsible>
       ) : null}
       {event.type !== "UPDATE_FAILED" && note ? (
         <p className="max-w-56 whitespace-normal text-xs text-muted-foreground">

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type MouseEvent } from "react";
 
+import { Button } from "@/components/ui/button";
 import { ID_TAIL } from "@/lib/id-tail";
 import { cn } from "@/lib/utils";
 
@@ -135,7 +136,9 @@ export function CopyableIdTail({
           closeOnClick={false}
           id={id}
           render={
-            <button
+            <Button
+              variant="inline"
+              size="inline"
               type="button"
               aria-describedby={open ? `${id}-full` : undefined}
               aria-label={

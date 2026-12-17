@@ -98,10 +98,12 @@ export function InstallationMatchesCard({
               const isSelected = event.installId === selectedInstallId;
               return (
                 <li key={event.installId}>
-                  <button
+                  <Button
+                    variant="inline"
+                    size="inline"
                     aria-label={`${getUserLabel(event)}, install ID ${event.installId}`}
                     aria-pressed={isSelected}
-                    className="group flex w-full min-w-0 flex-col gap-2 border-l-2 border-transparent px-4 py-4 text-left outline-none transition-colors hover:bg-muted/40 focus-visible:border-ring focus-visible:bg-muted/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/30 aria-pressed:border-primary aria-pressed:bg-muted/60 motion-reduce:transition-none sm:px-6"
+                    className="group flex w-full min-w-0 flex-col items-start whitespace-normal gap-2 border-l-2 border-transparent px-4 py-4 text-left outline-none transition-colors hover:bg-muted/40 focus-visible:border-ring focus-visible:bg-muted/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/30 aria-pressed:border-primary aria-pressed:bg-muted/60 motion-reduce:transition-none sm:px-6"
                     onClick={() => {
                       onSelect(event.installId);
                       setExpanded(false);
@@ -144,7 +146,7 @@ export function InstallationMatchesCard({
                         <span className="text-sm text-muted-foreground">—</span>
                       )}
                     </span>
-                  </button>
+                  </Button>
                 </li>
               );
             })}

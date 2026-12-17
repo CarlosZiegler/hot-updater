@@ -20,6 +20,11 @@ import {
   ChartTooltipContent,
 } from "@/components/ui/chart";
 import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import {
   Empty,
   EmptyDescription,
   EmptyHeader,
@@ -202,33 +207,37 @@ export function AppUsage({
                   </LineChart>
                 </ChartContainer>
               </div>
-              <details className="text-xs text-muted-foreground">
-                <summary className="cursor-pointer py-2">
+              <Collapsible className="text-xs text-muted-foreground">
+                <CollapsibleTrigger className="flex items-center gap-2 text-left after:content-['＋'] aria-expanded:after:content-['−'] cursor-pointer py-2">
                   View usage data
-                </summary>
-                <Table aria-label="App usage by interval">
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Interval · UTC</TableHead>
-                      <TableHead className="text-right">Active users</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {report.points.map((point) => (
-                      <TableRow key={point.startMs}>
-                        <TableCell>{times.format(point.startMs)}</TableCell>
-                        <TableCell className="text-right tabular-nums">
-                          {point.installations === null ? (
-                            "Unknown"
-                          ) : (
-                            <EstimatedCount value={point.installations} />
-                          )}
-                        </TableCell>
+                </CollapsibleTrigger>
+                <CollapsibleContent keepMounted>
+                  <Table aria-label="App usage by interval">
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Interval · UTC</TableHead>
+                        <TableHead className="text-right">
+                          Active users
+                        </TableHead>
                       </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </details>
+                    </TableHeader>
+                    <TableBody>
+                      {report.points.map((point) => (
+                        <TableRow key={point.startMs}>
+                          <TableCell>{times.format(point.startMs)}</TableCell>
+                          <TableCell className="text-right tabular-nums">
+                            {point.installations === null ? (
+                              "Unknown"
+                            ) : (
+                              <EstimatedCount value={point.installations} />
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </CollapsibleContent>
+              </Collapsible>
             </>
           ) : null}
         </CardContent>

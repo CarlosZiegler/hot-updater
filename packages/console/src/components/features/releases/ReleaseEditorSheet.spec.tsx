@@ -311,9 +311,12 @@ describe("ReleaseEditorSheet", () => {
     ).toBeDefined();
     expect(screen.getAllByText("Target app version").length).toBeGreaterThan(0);
     expect(screen.getByText("Manifest hash")).toBeDefined();
-    expect(screen.getByText("patch-base-file").closest("details")?.open).toBe(
-      false,
-    );
+    expect(
+      screen
+        .getByText("patch-base-file")
+        .closest('[data-slot="collapsible-content"]')
+        ?.hasAttribute("hidden"),
+    ).toBe(true);
     expect(
       screen.getByRole("button", { name: "Remove from channel" }),
     ).toBeDefined();
@@ -365,8 +368,12 @@ describe("ReleaseEditorSheet", () => {
     expect(within(header).queryByText(bundle.id)).toBeNull();
     const diagnostics = screen
       .getByText("Advanced diagnostics")
-      .closest("details")!;
-    expect(diagnostics.open).toBe(false);
+      .closest('[data-slot="collapsible"]') as HTMLElement;
+    expect(
+      within(diagnostics)
+        .getByRole("button", { name: "Advanced diagnostics" })
+        .getAttribute("aria-expanded"),
+    ).toBe("false");
     expect(within(diagnostics).getByText(bundle.id)).toBeDefined();
   });
 

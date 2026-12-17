@@ -9,6 +9,7 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 
 import { type Account, type AppAction, projectSlug } from "./apps";
@@ -67,8 +68,10 @@ export function AccountDialog({
         >
           {!account && (
             <>
-              <label htmlFor="organization-name" className="grid gap-2">
-                Organization name
+              <Field>
+                <FieldLabel htmlFor="organization-name">
+                  Organization name
+                </FieldLabel>
                 <Input
                   id="organization-name"
                   required
@@ -76,9 +79,11 @@ export function AccountDialog({
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                 />
-              </label>
-              <label htmlFor="organization-slug" className="grid gap-2">
-                Organization slug
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="organization-slug">
+                  Organization slug
+                </FieldLabel>
                 <Input
                   id="organization-slug"
                   required
@@ -87,11 +92,13 @@ export function AccountDialog({
                   value={identifier}
                   onChange={(e) => setSlug(e.target.value)}
                 />
-              </label>
+              </Field>
             </>
           )}
-          <label htmlFor="apple-team-id" className="grid gap-2">
-            Apple Team ID (optional)
+          <Field>
+            <FieldLabel htmlFor="apple-team-id">
+              Apple Team ID (optional)
+            </FieldLabel>
             <Input
               id="apple-team-id"
               value={team}
@@ -101,7 +108,7 @@ export function AccountDialog({
               autoComplete="off"
               onChange={(e) => setTeam(e.target.value.trim().toUpperCase())}
             />
-          </label>
+          </Field>
           <p className="text-xs text-muted-foreground">
             Find this ID in your Apple Developer membership details. Leave empty
             to keep the organization unlinked.

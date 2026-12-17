@@ -40,6 +40,11 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -609,7 +614,9 @@ export function ReleaseEditorSheet({
                               variant="secondary"
                             >
                               {cohort}
-                              <button
+                              <Button
+                                variant="inline"
+                                size="inline"
                                 aria-label={`Remove cohort ${cohort}`}
                                 className="rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                 onClick={() =>
@@ -623,7 +630,7 @@ export function ReleaseEditorSheet({
                                 type="button"
                               >
                                 <X className="size-3" />
-                              </button>
+                              </Button>
                             </Badge>
                           ))}
                         </div>
@@ -705,80 +712,86 @@ export function ReleaseEditorSheet({
                   <BundleMetadata bundle={bundle} release={release} />
                 ) : null}
 
-                <details className="rounded-lg border bg-muted/10 p-4 text-xs">
-                  <summary className="cursor-pointer font-medium">
+                <Collapsible className="rounded-lg border bg-muted/10 p-4 text-xs">
+                  <CollapsibleTrigger className="flex items-center gap-2 text-left after:content-['＋'] aria-expanded:after:content-['−'] cursor-pointer font-medium">
                     Advanced diagnostics
-                  </summary>
-                  <dl className="mt-4 grid gap-3 text-muted-foreground sm:grid-cols-2">
-                    <div className="sm:col-span-2">
-                      <dt>Artifact ID</dt>
-                      <dd className="mt-1 text-foreground">
-                        {release.bundle_id ? (
-                          <ArtifactIdDisplay artifactId={release.bundle_id} />
-                        ) : (
-                          "Built-in bundle"
-                        )}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Revision</dt>
-                      <dd className="mt-1 font-mono text-foreground">
-                        {release.revision}
-                      </dd>
-                    </div>
-                    {patchBaseBundleId ? (
+                  </CollapsibleTrigger>
+                  <CollapsibleContent keepMounted>
+                    <dl className="mt-4 grid gap-3 text-muted-foreground sm:grid-cols-2">
                       <div className="sm:col-span-2">
-                        <dt>Patch base artifact ID</dt>
-                        <dd className="mt-1">
-                          {patchBaseBuild ? (
-                            <BuiltinBundleDisplay
-                              appVersion={builtinBundleVersion(patchBaseBuild)}
-                              bundleId={patchBaseBundleId}
-                            />
+                        <dt>Artifact ID</dt>
+                        <dd className="mt-1 text-foreground">
+                          {release.bundle_id ? (
+                            <ArtifactIdDisplay artifactId={release.bundle_id} />
                           ) : (
-                            <ArtifactIdDisplay artifactId={patchBaseBundleId} />
+                            "Built-in bundle"
                           )}
                         </dd>
                       </div>
-                    ) : null}
-                    <div>
-                      <dt>Catalog generation</dt>
-                      <dd className="mt-1 font-mono text-foreground">
-                        {diagnostics.data?.generation ?? "—"}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Catalog size</dt>
-                      <dd className="mt-1 font-mono text-foreground">
-                        {diagnostics.data
-                          ? `${diagnostics.data.byte_size} bytes`
-                          : "—"}
-                      </dd>
-                    </div>
-                    <div className="sm:col-span-2">
-                      <dt>Scope key</dt>
-                      <dd className="mt-1 break-all font-mono text-foreground">
-                        {release.scope_key}
-                      </dd>
-                      {onShowScope ? (
-                        <Button
-                          className="mt-1 h-auto px-0 text-xs max-md:min-h-11"
-                          onClick={() => onShowScope(release.scope_key)}
-                          size="sm"
-                          variant="link"
-                        >
-                          Show bundles for this target
-                        </Button>
+                      <div>
+                        <dt>Revision</dt>
+                        <dd className="mt-1 font-mono text-foreground">
+                          {release.revision}
+                        </dd>
+                      </div>
+                      {patchBaseBundleId ? (
+                        <div className="sm:col-span-2">
+                          <dt>Patch base artifact ID</dt>
+                          <dd className="mt-1">
+                            {patchBaseBuild ? (
+                              <BuiltinBundleDisplay
+                                appVersion={builtinBundleVersion(
+                                  patchBaseBuild,
+                                )}
+                                bundleId={patchBaseBundleId}
+                              />
+                            ) : (
+                              <ArtifactIdDisplay
+                                artifactId={patchBaseBundleId}
+                              />
+                            )}
+                          </dd>
+                        </div>
                       ) : null}
-                    </div>
-                  </dl>
-                  {diagnostics.isError ? (
-                    <p className="mt-3 text-destructive">
-                      Diagnostics are unavailable. Bundle settings are
-                      unaffected.
-                    </p>
-                  ) : null}
-                </details>
+                      <div>
+                        <dt>Catalog generation</dt>
+                        <dd className="mt-1 font-mono text-foreground">
+                          {diagnostics.data?.generation ?? "—"}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Catalog size</dt>
+                        <dd className="mt-1 font-mono text-foreground">
+                          {diagnostics.data
+                            ? `${diagnostics.data.byte_size} bytes`
+                            : "—"}
+                        </dd>
+                      </div>
+                      <div className="sm:col-span-2">
+                        <dt>Scope key</dt>
+                        <dd className="mt-1 break-all font-mono text-foreground">
+                          {release.scope_key}
+                        </dd>
+                        {onShowScope ? (
+                          <Button
+                            className="mt-1 h-auto px-0 text-xs max-md:min-h-11"
+                            onClick={() => onShowScope(release.scope_key)}
+                            size="sm"
+                            variant="link"
+                          >
+                            Show bundles for this target
+                          </Button>
+                        ) : null}
+                      </div>
+                    </dl>
+                    {diagnostics.isError ? (
+                      <p className="mt-3 text-destructive">
+                        Diagnostics are unavailable. Bundle settings are
+                        unaffected.
+                      </p>
+                    ) : null}
+                  </CollapsibleContent>
+                </Collapsible>
               </div>
             ) : null}
           </div>

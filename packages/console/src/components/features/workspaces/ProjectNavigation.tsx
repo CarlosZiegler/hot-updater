@@ -18,6 +18,7 @@ import { useState } from "react";
 
 import { ConsoleFooter } from "@/components/AppSidebar";
 import { HotUpdaterLogo } from "@/components/HotUpdaterLogo";
+import { Button } from "@/components/ui/button";
 import {
   Combobox,
   ComboboxContent,
@@ -47,6 +48,7 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from "@/components/ui/sidebar";
+import { Skeleton } from "@/components/ui/skeleton";
 
 import { type App, type Registry, roles } from "./apps";
 
@@ -94,6 +96,7 @@ function ProjectMark({ app }: { app?: App }) {
 
 export function ProjectNavigation({
   pinned,
+  loading,
   registry,
   selected,
   section,
@@ -107,6 +110,7 @@ export function ProjectNavigation({
   appleTeam,
 }: {
   pinned?: string;
+  loading: boolean;
   registry?: Registry;
   selected?: App;
   section?: Section;
@@ -144,6 +148,15 @@ export function ProjectNavigation({
       </SidebarHeader>
       <SidebarContent>
         <SidebarGroup className="gap-2">
+          {loading && (
+            <>
+              <Skeleton className="h-10 w-full rounded-full" />
+              <Skeleton className="h-10 w-full rounded-full" />
+              <Skeleton className="mt-4 h-6 w-3/4" />
+              <Skeleton className="h-6 w-2/3" />
+              <Skeleton className="h-6 w-5/6" />
+            </>
+          )}
           {registry && (
             <DropdownMenu>
               <DropdownMenuTrigger
@@ -265,9 +278,10 @@ export function ProjectNavigation({
                   )}
                 </ComboboxList>
                 <div className="shrink-0 border-t p-1 text-xs">
-                  <button
+                  <Button
+                    variant="ghost"
                     type="button"
-                    className="flex w-full items-center gap-2 rounded-md p-2 hover:bg-accent"
+                    className="min-h-9 w-full justify-start gap-2 max-md:min-h-11"
                     onClick={() => {
                       setOpenMobile(false);
                       setExpanded(false);
@@ -277,11 +291,12 @@ export function ProjectNavigation({
                   >
                     <FolderOpen className="size-4" />
                     All projects
-                  </button>
+                  </Button>
                   {registry.canCreate && (
-                    <button
+                    <Button
+                      variant="ghost"
                       type="button"
-                      className="flex w-full items-center gap-2 rounded-md p-2 hover:bg-accent"
+                      className="min-h-9 w-full justify-start gap-2 max-md:min-h-11"
                       onClick={() => {
                         setOpenMobile(false);
                         setExpanded(false);
@@ -291,7 +306,7 @@ export function ProjectNavigation({
                     >
                       <Plus className="size-4" />
                       New project
-                    </button>
+                    </Button>
                   )}
                 </div>
               </ComboboxContent>
@@ -308,7 +323,7 @@ export function ProjectNavigation({
                   .map(({ id, label, icon: Icon }) => (
                     <SidebarMenuItem key={id}>
                       <SidebarMenuButton
-                        className="max-md:min-h-11"
+                        className="min-h-9 text-sm max-md:min-h-11 data-active:[&_svg]:text-primary"
                         tooltip={label}
                         aria-current={section === id ? "page" : undefined}
                         isActive={section === id}

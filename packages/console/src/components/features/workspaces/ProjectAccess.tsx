@@ -12,10 +12,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
   SelectTrigger,
   SelectValue,
@@ -114,11 +116,8 @@ function EditAccess({
           }}
         >
           {edit.kind === "invite" && (
-            <label
-              htmlFor="invite-email"
-              className="flex flex-col gap-2 font-medium"
-            >
-              Email address
+            <Field>
+              <FieldLabel htmlFor="invite-email">Email address</FieldLabel>
               <Input
                 id="invite-email"
                 type="email"
@@ -129,11 +128,11 @@ function EditAccess({
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
               />
-            </label>
+            </Field>
           )}
           {!destructive && (
-            <div className="flex flex-col gap-2">
-              <span className="font-medium">Project role</span>
+            <Field>
+              <FieldLabel htmlFor="project-role">Project role</FieldLabel>
               <Select
                 value={role}
                 onValueChange={(value) => {
@@ -141,27 +140,30 @@ function EditAccess({
                 }}
               >
                 <SelectTrigger
+                  id="project-role"
                   aria-label="Project role"
                   className="w-full max-lg:data-[size=default]:h-11"
                 >
                   <SelectValue>{roles[role].label}</SelectValue>
                 </SelectTrigger>
                 <SelectContent>
-                  {Object.entries(roles).map(([key, item]) => (
-                    <SelectItem
-                      className="max-lg:min-h-11"
-                      key={key}
-                      value={key}
-                    >
-                      {item.label}
-                    </SelectItem>
-                  ))}
+                  <SelectGroup>
+                    {Object.entries(roles).map(([key, item]) => (
+                      <SelectItem
+                        className="max-lg:min-h-11"
+                        key={key}
+                        value={key}
+                      >
+                        {item.label}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
                 </SelectContent>
               </Select>
               <p className="text-muted-foreground" aria-live="polite">
                 {roles[role].scope}
               </p>
-            </div>
+            </Field>
           )}
           {(edit.kind === "role" || edit.kind === "revoke") &&
             edit.member.role === "admin" &&

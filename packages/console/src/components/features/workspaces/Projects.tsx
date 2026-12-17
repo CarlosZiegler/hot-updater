@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, Pin, Copy, Mail, Plus, Terminal } from "lucide-react";
+import { ChevronRight, Pin, Mail, Plus, Terminal } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -13,8 +13,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { SidebarInset, SidebarTrigger } from "@/components/ui/sidebar";
+import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
 import { AccountDialog } from "./AccountDialog";
@@ -33,6 +35,7 @@ import {
   type Section,
 } from "./ProjectNavigation";
 import { CliPairing } from "./ProjectOperations";
+import { CopyField, Panel, WorkspaceSkeleton } from "./WorkspaceUI";
 
 export type ProjectSearch = {
   account?: string;
@@ -80,11 +83,8 @@ function NewProject({
             if (!pending && name.trim() && slug) create(name.trim(), slug);
           }}
         >
-          <label
-            htmlFor="project-name"
-            className="flex flex-col gap-2 font-medium"
-          >
-            Project name
+          <Field>
+            <FieldLabel htmlFor="project-name">Project name</FieldLabel>
             <Input
               id="project-name"
               required
@@ -94,13 +94,10 @@ function NewProject({
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
-          </label>
+          </Field>
           <div className="flex flex-col gap-1">
-            <label
-              htmlFor="project-slug"
-              className="flex flex-col gap-2 font-medium"
-            >
-              Project slug
+            <Field>
+              <FieldLabel htmlFor="project-slug">Project slug</FieldLabel>
               <Input
                 id="project-slug"
                 required
@@ -115,7 +112,7 @@ function NewProject({
                 value={slug}
                 onChange={(e) => setCustomSlug(e.target.value)}
               />
-            </label>
+            </Field>
             <p className="text-muted-foreground">
               Used in links and CLI commands. Use lowercase letters, numbers and
               single hyphens.
@@ -147,46 +144,19 @@ function NewProject({
 
 function ProjectIdentity({ app, accountId }: { app: App; accountId?: string }) {
   const command = `hu projects link ${app.slug}${accountId && /^[a-zA-Z0-9_-]+$/.test(accountId) ? " --account " + accountId : ""}`;
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(command);
-      toast.success("Project command copied.");
-    } catch {
-      toast.error("Clipboard unavailable. Select the command to copy it.");
-    }
-  };
   return (
-    <header className="flex flex-wrap items-center justify-between gap-3">
-      <div className="min-w-0 flex-1 basis-64">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="break-all text-lg font-semibold tracking-tight">
-            {app.name}
-          </h2>
-          <Badge variant="outline" className="font-medium">
-            {roles[app.role].label}
-          </Badge>
-        </div>
-        <p className="mt-1 text-xs text-muted-foreground">
-          {roles[app.role].scope}
-        </p>
-      </div>
-      <div className="flex min-w-0 max-w-full items-center gap-2 rounded-md border bg-muted/40 py-1 pr-1 pl-3">
-        <Terminal
-          aria-hidden
-          className="size-4 shrink-0 text-muted-foreground"
-        />
-        <code className="min-w-0 break-all text-xs select-all">{command}</code>
-        <Button
-          size="icon"
-          variant="ghost"
-          aria-label="Copy CLI command"
-          className="shrink-0 max-lg:size-11"
-          onClick={() => void copy()}
-        >
-          <Copy />
-        </Button>
-      </div>
-    </header>
+    <Panel
+      title="Link this project"
+      icon={Terminal}
+      description={roles[app.role].scope}
+    >
+      <CopyField
+        label="Project command"
+        copyLabel="Copy CLI command"
+        value={command}
+      />
+      <CopyField label="Project ID" value={app.id} />
+    </Panel>
   );
 }
 
@@ -340,6 +310,7 @@ export function Projects({
       <ProjectNavigation
         pinned={pinned}
         registry={registry}
+        loading={projects.isPending}
         selected={selected}
         section={section?.id}
         shared={shared}
@@ -366,16 +337,23 @@ export function Projects({
           setDialog("team");
         }}
       />
-      <SidebarInset className="min-w-0 min-h-0 overflow-hidden">
-        <header className="flex h-14 shrink-0 items-center gap-3 border-b px-4 text-sm">
+      <SidebarInset className="min-w-0 min-h-0 overflow-hidden bg-muted/40">
+        <header className="flex h-14 shrink-0 items-center gap-3 border-b bg-card px-4 text-sm">
           <SidebarTrigger />
-          <span className="min-w-0 truncate text-muted-foreground">
-            {selected?.name ?? organization}
-          </span>
-          <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
-          <h1 className="shrink-0 font-semibold">
-            {section?.label ?? "All projects"}
-          </h1>
+          {projects.isPending ? (
+            <Skeleton className="h-5 w-44" />
+          ) : (
+            <>
+              {" "}
+              <span className="min-w-0 truncate text-muted-foreground">
+                {selected?.name ?? organization}
+              </span>
+              <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
+              <h1 className="shrink-0 font-semibold">
+                {section?.label ?? "All projects"}
+              </h1>
+            </>
+          )}
           {selected && (
             <>
               <Button
@@ -407,7 +385,7 @@ export function Projects({
           key={JSON.stringify([accountId, selected?.id, section?.id])}
           className="min-h-0 flex-1 overflow-y-auto"
         >
-          <div className="mx-auto flex w-full max-w-6xl min-w-0 flex-col gap-5 p-4 text-sm md:p-8">
+          <div className="mx-auto flex w-full max-w-6xl min-w-0 flex-col gap-4 p-4 text-sm md:p-6">
             {projects.isError && (
               <div role="alert" className="flex flex-wrap items-center gap-3">
                 {projects.error instanceof TypeError
@@ -426,7 +404,18 @@ export function Projects({
                 )}
               </div>
             )}
-            {projects.isPending && <p role="status">Loading projects…</p>}
+            {projects.isPending && (
+              <WorkspaceSkeleton
+                label="Loading projects…"
+                summary={
+                  !!search.app &&
+                  (!search.tab ||
+                    search.tab === "builds" ||
+                    search.tab === "push")
+                }
+                split={search.tab === "push"}
+              />
+            )}
             {registry && (
               <>
                 {search.pair && <CliPairing />}
@@ -532,15 +521,16 @@ export function Projects({
                         ) : (
                           <div className="divide-y overflow-hidden rounded-xl border bg-card">
                             {visible.map((app) => (
-                              <button
+                              <Button
+                                variant="ghost"
                                 key={app.id}
                                 type="button"
-                                className="flex w-full min-w-0 items-center gap-3 p-4 text-left hover:bg-accent"
+                                className="h-auto w-full min-w-0 justify-start gap-3 p-4 text-left"
                                 disabled={busy}
                                 onClick={() => select(app)}
                               >
                                 <span className="min-w-0 flex-1">
-                                  <span className="block truncate font-medium">
+                                  <span className="block truncate text-sm font-medium">
                                     {app.name}
                                   </span>
                                   <span className="block truncate text-xs text-muted-foreground">
@@ -557,7 +547,7 @@ export function Projects({
                                   {roles[app.role].label}
                                 </Badge>
                                 <ChevronRight className="size-4 text-muted-foreground" />
-                              </button>
+                              </Button>
                             ))}
                           </div>
                         )}
