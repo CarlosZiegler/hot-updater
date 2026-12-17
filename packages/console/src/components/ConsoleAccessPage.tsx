@@ -147,7 +147,7 @@ export function ConsoleAccessPage({
 
         {access.status === "forbidden" ? (
           <div className="space-y-3">
-            {invite ? (
+            {invite && access.principal.requiresProjectAccess ? (
               <>
                 <p className="break-all text-sm">
                   Signed in as {access.principal.email}
@@ -164,7 +164,9 @@ export function ConsoleAccessPage({
               <>
                 <p className="text-sm font-medium">Access denied</p>
                 <p className="text-muted-foreground text-sm">
-                  {access.principal.email} is not in the console allowlist.
+                  {access.principal.requiresProjectAccess
+                    ? `${access.principal.email} needs an invitation to this project.`
+                    : `${access.principal.email} is not in the console allowlist.`}
                 </p>
               </>
             )}

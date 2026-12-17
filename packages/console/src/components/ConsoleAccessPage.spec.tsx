@@ -60,6 +60,44 @@ describe("ConsoleAccessPage", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("only accepts a project invitation after an explicit click by an eligible user", async () => {
+    const request = vi.fn(async () => new Response(null, { status: 403 }));
+    vi.stubGlobal("fetch", request);
+    window.history.replaceState(null, "", "/?invitationId=demo");
+    try {
+      const props = {
+        status: "forbidden" as const,
+        principal: { email: "viewer@example.com" },
+      };
+      const { rerender } = render(
+        <ConsoleAccessPage access={props} providers={["github"]} />,
+      );
+      expect(screen.queryByText("Accept invitation")).toBeNull();
+      rerender(
+        <ConsoleAccessPage
+          access={{
+            ...props,
+            principal: { ...props.principal, requiresProjectAccess: true },
+          }}
+          providers={["github"]}
+        />,
+      );
+      const button = await screen.findByText("Accept invitation");
+      expect(request).not.toHaveBeenCalled();
+      fireEvent.click(button);
+      await screen.findByRole("alert");
+      expect(request).toHaveBeenCalledWith(
+        "/api/auth/organization/accept-invitation",
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({ invitationId: "demo" }),
+        }),
+      );
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
   it("explains why an authenticated email was rejected", () => {
     render(
       <ConsoleAccessPage

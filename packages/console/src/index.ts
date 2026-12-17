@@ -24,6 +24,8 @@ export type ConsoleWorkspace = Readonly<{
 export type ConsolePrincipal = Readonly<{
   email: string;
   workspace?: ConsoleWorkspace;
+  /** An eligible signed-in user still needs an invitation to this project. */
+  requiresProjectAccess?: boolean;
   name?: string | null;
   image?: string | null;
 }>;
