@@ -4,6 +4,7 @@ import { HotUpdaterLogo } from "@/components/HotUpdaterLogo";
 import { Button } from "@/components/ui/button";
 
 import type { ConsoleAccess, ConsoleAuthProvider } from "../index";
+import { changeOrganization } from "./features/workspaces/organization";
 
 type ConsoleAccessPageProps = {
   readonly access: Exclude<ConsoleAccess, { status: "authorized" }>;
@@ -55,10 +56,13 @@ export function ConsoleAccessPage({
 }: ConsoleAccessPageProps) {
   const [pendingProvider, setPendingProvider] =
     useState<ConsoleAuthProvider | null>(null);
+  const [invite, setInvite] = useState<string | null>(null);
+  const [accepting, setAccepting] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   // Read after the page mounts: the server renders it without a location.
   const [downloadAfterSignIn, setDownloadAfterSignIn] = useState(false);
   useEffect(() => {
+    setInvite(new URLSearchParams(window.location.search).get("invitationId"));
     setDownloadAfterSignIn(
       returnsToDownload(signInCallbackURL(window.location)),
     );
@@ -85,6 +89,23 @@ export function ConsoleAccessPage({
     } catch (cause) {
       setPendingProvider(null);
       setError(cause instanceof Error ? cause.message : "Sign-in failed.");
+    }
+  };
+
+  const accept = async () => {
+    if (!invite) return;
+    setAccepting(true);
+    try {
+      await changeOrganization({
+        action: "accept-invitation",
+        data: { invitationId: invite },
+      });
+      window.location.replace("/");
+    } catch {
+      setError(
+        "Could not accept this invitation. Check the email address and whether the link has expired.",
+      );
+      setAccepting(false);
     }
   };
 
@@ -115,19 +136,38 @@ export function ConsoleAccessPage({
           <div>
             <h1 className="text-lg font-semibold">Hot Updater Console</h1>
             <p className="text-muted-foreground text-sm">
-              {downloadAfterSignIn
-                ? "Sign in to download the build. It starts once you're in."
-                : "Sign in to manage OTA bundles."}
+              {invite
+                ? "Use the email address that received this project invitation."
+                : downloadAfterSignIn
+                  ? "Sign in to download the build. It starts once you're in."
+                  : "Sign in to manage OTA bundles."}
             </p>
           </div>
         </div>
 
         {access.status === "forbidden" ? (
           <div className="space-y-3">
-            <p className="text-sm font-medium">Access denied</p>
-            <p className="text-muted-foreground text-sm">
-              {access.principal.email} is not in the console allowlist.
-            </p>
+            {invite ? (
+              <>
+                <p className="break-all text-sm">
+                  Signed in as {access.principal.email}
+                </p>
+                <Button
+                  className="w-full"
+                  disabled={accepting || signingOut}
+                  onClick={() => void accept()}
+                >
+                  {accepting ? "Accepting…" : "Accept invitation"}
+                </Button>
+              </>
+            ) : (
+              <>
+                <p className="text-sm font-medium">Access denied</p>
+                <p className="text-muted-foreground text-sm">
+                  {access.principal.email} is not in the console allowlist.
+                </p>
+              </>
+            )}
             <Button
               className="w-full"
               disabled={signingOut}

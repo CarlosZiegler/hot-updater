@@ -1,5 +1,5 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import { LogOut, HardDrive, Moon, Package, Sun } from "lucide-react";
+import { LogOut, HardDrive, Moon, Package, Sun, Users } from "lucide-react";
 import { type ReactElement, type ReactNode, useState } from "react";
 import { toast } from "sonner";
 
@@ -169,6 +169,23 @@ export function AppSidebar({
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
+        {workspace?.canManageMembers ? (
+          <SidebarGroup>
+            <SidebarGroupLabel>Organization</SidebarGroupLabel>
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  isActive={currentPath === "/members"}
+                  render={<Link to="/members" onClick={closeMobileSidebar} />}
+                  tooltip="Members"
+                >
+                  <Users />
+                  <span>Members</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            </SidebarMenu>
+          </SidebarGroup>
+        ) : null}
       </SidebarContent>
 
       <SidebarFooter>
