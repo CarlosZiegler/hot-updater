@@ -42,8 +42,8 @@ The last two take an exact `app` name and optional `platform`, `channel` and `li
 
 Use [example.json](./example.json) as the data contract. Supply a UTC capture time and a unique name per project. For each project, keep the fields shown in the fixture from the following CLI outputs.
 
-- `nativeBuilds` contains the non-null `nativeBuild` rows returned by [native-build find --json](<../../../docs/content/docs/(latest)/guides/native-build.mdx#find-a-build>). A lookup represents a matching build at capture time. Collect snapshots over time for history.
-- `bundles` contains rows from [bundle list --json](<../../../docs/content/docs/(latest)/guides/console.mdx>). Each row's `channel_id` is decoded with the Hot Updater protocol. An empty OTA list is valid even when native builds exist.
+- `nativeBuilds` contains the non-null `nativeBuild` rows returned by [native-build find --json](<../../docs/content/docs/(latest)/guides/native-build.mdx#find-a-build>). A lookup represents a matching build at capture time. Collect snapshots over time for history.
+- `bundles` contains rows from [bundle list --json](<../../docs/content/docs/(latest)/guides/console.mdx>). Each row's `channel_id` is decoded with the Hot Updater protocol. An empty OTA list is valid even when native builds exist.
 
 Only include records the client is allowed to see. App names are supplied by the snapshot author. They do not authenticate users or isolate tenants. Do not copy CLI envelopes, signed links, device details or private release notes into the snapshot. Keep real files outside version control. Refresh the snapshot and restart the process to update the results.
 

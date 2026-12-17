@@ -1,5 +1,5 @@
 {
-  "name": "@examples-server/tanstack-mcp",
+  "name": "@experiments/tanstack-mcp",
   "description": "Read-only MCP tools for local Hot Updater snapshots",
   "private": true,
   "engines": {
