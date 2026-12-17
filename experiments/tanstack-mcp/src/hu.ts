@@ -22,9 +22,10 @@ import { runApple, selectProject } from "./apple-host.ts";
 import type { AppleCommand } from "./apple.ts";
 
 const usage = `Usage: hu <command>
-  login | logout | organizations list | projects list
-  projects create <slug> [--name <display-name>]
-  projects link <slug>
+  login | logout | organizations list
+  projects list [--account <id>]
+  projects create <slug> [--name <display-name>] [--account <id>]
+  projects link <slug> [--account <id>]
   builds | submissions | logs | credentials
   env pull [--environment development|preview|production]
   build ios [--submit] [--confirm]
@@ -52,8 +53,19 @@ const slug = z
 const id = z.string().min(1).max(128);
 const role = z.enum(["viewer", "developer", "publisher", "admin"]);
 const app = z.object({ id, slug, name: z.string(), role });
-const projects = z.object({ organization: z.string(), apps: z.array(app) });
-const link = z.strictObject({ id, slug, origin: originSchema });
+const account = id.regex(/^[A-Za-z0-9._-]+$/);
+const projects = z.object({
+  organization: z.string(),
+  accountId: account.optional(),
+  accounts: z.array(z.object({ id: account, name: z.string() })).optional(),
+  apps: z.array(app),
+});
+const link = z.strictObject({
+  id,
+  slug,
+  origin: originSchema,
+  accountId: account.optional(),
+});
 const environment = z.enum(["development", "preview", "production"]);
 const directory = z.string().refine(isAbsolute);
 const adapter = z.strictObject({
@@ -432,6 +444,7 @@ function parse(args: string[]) {
       submit: { type: "boolean" },
       build: { type: "string" },
       name: { type: "string" },
+      account: { type: "string" },
       environment: { type: "string" },
     },
   });
@@ -457,13 +470,14 @@ function parse(args: string[]) {
     case "organizations":
     case "projects":
       if (sub === "list") {
-        check(2);
-        return { command };
+        check(2, ...(command === "projects" ? ["account"] : []));
+        return { command, accountId: account.optional().parse(values.account) };
       }
       if (command === "projects" && (sub === "create" || sub === "link")) {
-        check(3, ...(sub === "create" ? ["name"] : []));
+        check(3, "account", ...(sub === "create" ? ["name"] : []));
         return {
           command: sub,
+          accountId: account.optional().parse(values.account),
           slug: slug.parse(value),
           name: values.name ?? value,
         };
@@ -501,6 +515,21 @@ function parse(args: string[]) {
   throw new HuError(usage);
 }
 
+async function projectList(
+  host: Runtime,
+  session: Session,
+  accountId?: string,
+) {
+  const access = await post(host, session, { action: "projects", accountId });
+  if (!access)
+    throw new HuError("Session expired or access denied. Run hu login.");
+  const state = projects.parse(access);
+  // A legacy host might silently ignore accountId. Never act on its default.
+  if (accountId && state.accountId !== accountId)
+    throw new HuError("The console did not confirm the requested account.");
+  return state;
+}
+
 export async function runHu(args: string[], host: Runtime = runtime()) {
   const options = parse(args);
   const { command } = options;
@@ -528,33 +557,46 @@ export async function runHu(args: string[], host: Runtime = runtime()) {
     return { signedOut: true };
   }
   if (command === "create") {
+    if (options.accountId) await projectList(host, session, options.accountId);
     return app.parse(
       await post(host, session, {
         action: "create",
+        accountId: options.accountId,
         slug: options.slug,
         name: options.name,
       }),
     );
   }
-  const access = await post(host, session, { action: "projects" });
-  if (!access)
-    throw new HuError("Session expired or access denied. Run hu login.");
-  const state = projects.parse(access);
-  if (command === "organizations")
-    return { organizations: [state.organization] };
-  if (command === "projects") return state;
+  if (command === "organizations") {
+    const state = await projectList(host, session);
+    return {
+      organizations: state.accounts?.map((row) => row.name) ?? [
+        state.organization,
+      ],
+      ...(state.accounts && { accounts: state.accounts }),
+    };
+  }
+  if (command === "projects")
+    return projectList(host, session, options.accountId);
   const mapping = join(host.cwd, ".hu-project.json");
   if (command === "link") {
+    const state = await projectList(host, session, options.accountId);
     const matches = state.apps.filter((a) => a.slug === options.slug);
     if (matches.length !== 1)
       throw new HuError("Choose one accessible project slug.");
-    const binding = { id: matches[0].id, slug: options.slug, origin };
+    const binding = {
+      id: matches[0].id,
+      slug: options.slug,
+      origin,
+      ...(state.accountId && { accountId: state.accountId }),
+    };
     create(mapping, JSON.stringify(binding, null, 2) + "\n");
     return binding;
   }
   if (!existsSync(mapping))
     throw new HuError("Run hu projects link <slug> first.");
   const linked = link.parse(read(mapping));
+  const state = await projectList(host, session, linked.accountId);
   const project = state.apps.find(
     (a) => a.slug === linked.slug && a.id === linked.id,
   );

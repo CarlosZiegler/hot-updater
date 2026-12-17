@@ -34,11 +34,24 @@ to request revocation and remove the local session.
 The default console is `https://updates-console.zietec.dev`. A different
 trusted host requires `~/.config/hu/config.json` containing
 `{"origin":"https://console.example.com"}`. Use a bare HTTPS origin. A
-project cannot override it. The CLI lists the organization assigned to the
-host. Both organization owners and admins can create projects.
+project cannot override it. Both organization owners and admins can create
+projects. To work with another organization, copy its account ID from
+`hu organizations list` and use the same ID for each command.
 
-Linking creates `.hu-project.json` in the current directory with the ID,
-slug and origin. Each command checks the link against your accessible projects.
+```sh
+hu projects list --account org-two
+hu projects create atlas --name "Atlas" --account org-two
+hu projects link atlas --account org-two
+```
+
+Omitting `--account` selects the console default. Linking creates
+`.hu-project.json` in the current directory with the project ID, slug,
+origin and account ID when the host supplies one. Each linked command
+rechecks that account and the exact project, even when two organizations
+use the same slug. Older links continue to check the default account.
+An explicit account selection requires a host that confirms the account ID.
+The account ID identifies the console organization. Apple release credentials
+remain in the local adapter.
 Builds, submissions and logs show the history the host has recorded. An
 activity entry can confirm a request without confirming completion at Apple.
 Credential output contains labels only. Pull writes only public

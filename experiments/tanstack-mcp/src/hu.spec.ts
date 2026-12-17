@@ -277,3 +277,85 @@ it("uses the locally pinned binary, platform and channel only", async () => {
     cwd,
   );
 });
+
+it("lists accessible organizations and keeps subsequent commands on the linked account", async () => {
+  const { run, responses, requests, project, cwd } = setup();
+  const accounts = [
+    { id: "org-one", name: "Studio" },
+    { id: "org-two", name: "Studio Two" },
+  ];
+  const state = {
+    accounts,
+    organization: "Studio Two",
+    accountId: "org-two",
+    apps: [project],
+  };
+  responses.projects = state;
+  await run("login");
+  expect(await run("organizations", "list")).toEqual({
+    organizations: ["Studio", "Studio Two"],
+    accounts,
+  });
+  const scope = ["--account", "org-two"];
+  expect(await run("projects", "list", ...scope)).toEqual(state);
+  expect(requests.at(-1)).toEqual({ action: "projects", accountId: "org-two" });
+  await run("projects", "create", "atlas", ...scope, "--name", "Atlas");
+  expect(requests.at(-1)).toEqual({
+    action: "create",
+    accountId: "org-two",
+    slug: "atlas",
+    name: "Atlas",
+  });
+  await run("projects", "link", "atlas", ...scope);
+  expect(
+    JSON.parse(readFileSync(join(cwd, ".hu-project.json"), "utf8")),
+  ).toMatchObject({
+    accountId: "org-two",
+    id: project.id,
+  });
+  await run("builds");
+  expect(requests.slice(-2)).toEqual([
+    { action: "projects", accountId: "org-two" },
+    { action: "details", appId: project.id },
+  ]);
+  state.accountId = "org-one";
+  await expect(run("builds")).rejects.toThrow("requested account");
+  expect(requests.at(-1)).toEqual({ action: "projects", accountId: "org-two" });
+  await expect(run("builds", "--account", "org-one")).rejects.toThrow();
+});
+
+it("does not fall back to another account when the console ignores the selector", async () => {
+  const { run, requests, cwd } = setup();
+  await run("login");
+  for (const command of ["create", "link"]) {
+    await expect(
+      run("projects", command, "atlas", "--account", "org-two"),
+    ).rejects.toThrow("requested account");
+  }
+  expect(requests.every((item) => item.action === "projects")).toBe(true);
+  expect(existsSync(join(cwd, ".hu-project.json"))).toBe(false);
+  await expect(run("projects", "list", "--account", "")).rejects.toThrow();
+  await expect(
+    run("projects", "list", "--account", "a", "--account", "b"),
+  ).rejects.toThrow();
+});
+
+it("pins the default account on new links even without an explicit selector", async () => {
+  const { run, requests, responses, project } = setup();
+  responses.projects = {
+    organization: "Studio",
+    accountId: "org",
+    apps: [project],
+  };
+  await run("login");
+  expect(await run("projects", "link", "atlas")).toMatchObject({
+    accountId: "org",
+  });
+  responses.projects = {
+    organization: "Studio",
+    accountId: "org",
+    apps: [{ ...project, id: "other" }],
+  };
+  await expect(run("logs")).rejects.toThrow("Invalid project link");
+  expect(requests.at(-1)).toEqual({ action: "projects", accountId: "org" });
+});
