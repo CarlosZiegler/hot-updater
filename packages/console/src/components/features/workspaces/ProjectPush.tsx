@@ -8,7 +8,14 @@ import { Input } from "@/components/ui/input";
 
 import { operation } from "./operation";
 
+type ProviderState = "configured" | "invalid" | "missing";
+const providerLabel = {
+  configured: "Key configured",
+  invalid: "Check credentials",
+  missing: "Credentials needed",
+};
 type Status = {
+  providers?: { apns: ProviderState; fcm: ProviderState; expo: boolean };
   connected: boolean;
   enabled: boolean;
   devices: number;
@@ -46,6 +53,10 @@ export function ProjectPush({
       </p>
     );
   if (!info) return <p role="status">Checking push service…</p>;
+  const available =
+    info.providers?.apns === "configured" ||
+    info.providers?.fcm === "configured" ||
+    info.providers?.expo === true;
   async function change(action: string, message: string) {
     if (busy || !window.confirm(message)) return;
     setBusy(true);
@@ -107,38 +118,111 @@ export function ProjectPush({
           </div>
         </div>
       </div>
+      {info.connected && info.providers && (
+        <section aria-label="Direct delivery" className="grid gap-3">
+          <h4 className="font-medium">Direct delivery</h4>
+          <div className="divide-y rounded-lg border">
+            {(["apns", "fcm"] as const).map((provider) => {
+              const state = info.providers?.[provider] ?? "missing";
+              return (
+                <div
+                  key={provider}
+                  className="flex flex-wrap items-center justify-between gap-2 p-3"
+                >
+                  <span className="font-medium">
+                    {provider === "apns"
+                      ? "iOS · Apple Push Notification service"
+                      : "Android · Firebase Cloud Messaging"}
+                  </span>
+                  <span className="inline-flex items-center gap-2 text-xs">
+                    <span
+                      aria-hidden
+                      className={
+                        "size-2 rounded-full " +
+                        (state === "configured"
+                          ? "bg-emerald-500"
+                          : state === "invalid"
+                            ? "bg-orange-500"
+                            : "bg-muted-foreground/50")
+                      }
+                    />
+                    {providerLabel[state]}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {info.providers.expo
+              ? "Expo delivery is also allowed for this project."
+              : "Expo Push Service is off."}{" "}
+            Credentials are checked locally. A device test confirms the
+            connection.
+          </p>
+        </section>
+      )}
       {admin && (
         <div className="grid min-w-0 gap-3">
-          <p>
-            Use a separate key on the server for {app.name}. Keep it out of
-            mobile builds. Register consenting devices and send to one device at
-            a time.
-          </p>
+          <details className="min-w-0 rounded-lg bg-muted p-3 text-xs">
+            <summary className="cursor-pointer font-medium">
+              Set up direct delivery for {app.name}
+            </summary>
+            <p className="my-3">
+              Configure the private push Worker under{" "}
+              <code>NATIVE_PUSH_PROJECTS</code> for this project ID.
+            </p>
+            <code className="block break-all select-all">{app.id}</code>
+            <ul className="my-3 list-disc space-y-2 pl-4">
+              <li>
+                For iOS, use an APNs signing key, its key ID, the Apple team ID
+                and the app bundle ID. Match the sandbox or production
+                environment to the signed app.
+              </li>
+              <li>
+                For Android, use the Firebase project ID and a service account
+                with permission to send FCM messages.
+              </li>
+            </ul>
+            <p>
+              Keep provider credentials in Worker secrets. Create a separate
+              server key for your backend. Enable sending only after configuring
+              the target platform.
+            </p>
+          </details>
           <details className="min-w-0 rounded-lg bg-muted p-3 text-xs">
             <summary className="cursor-pointer font-medium">
               Connect your backend
             </summary>
             <p className="my-3">
               Send JSON to <code>POST {location.origin}/api/auth/push</code>{" "}
-              with <code>Authorization: Bearer &lt;server key&gt;</code>. Only
-              register tokens with consent. Save the returned deviceId for this
-              installation.
+              with <code>Authorization: Bearer &lt;server key&gt;</code>. Get
+              the user ID from the authenticated session. Register consenting
+              devices with their native tokens.
             </p>
-            <pre className="overflow-auto">
-              {JSON.stringify({
-                action: "register",
-                token: "ExpoPushToken[...]",
-              })}
-            </pre>
+            {(["apns", "fcm"] as const).map((provider) => (
+              <pre key={provider} className="mb-3 overflow-auto">
+                {JSON.stringify(
+                  {
+                    action: "register",
+                    provider,
+                    deviceId: "<installation ID>",
+                    token: provider === "apns" ? "<APNs token>" : "<FCM token>",
+                    userId: "<account ID>",
+                  },
+                  null,
+                  2,
+                )}
+              </pre>
+            ))}
             <p className="my-3">
-              Use that ID for the next send. Reuse a requestId only when
-              retrying the same message.
+              Send to all installations on the account. Reuse a request ID only
+              for retries of the same event.
             </p>
             <pre className="overflow-auto">
               {JSON.stringify(
                 {
-                  action: "send",
-                  to: "hu_...",
+                  action: "sendUser",
+                  userId: "<account ID>",
                   title: "Update",
                   body: "Open the app.",
                   requestId: "<UUID>",
@@ -148,13 +232,20 @@ export function ProjectPush({
               )}
             </pre>
             <p className="my-3">
-              Use the requestId to check the receipt. Unregister the device when
-              the user signs out or opts out.
+              Use each returned delivery ID to check its status. Unregister
+              before logout.
             </p>
             <pre className="overflow-auto">
-              {JSON.stringify({ action: "receipt", requestId: "<UUID>" }) +
+              {JSON.stringify({
+                action: "receipt",
+                requestId: "<delivery UUID>",
+              }) +
                 "\n" +
-                JSON.stringify({ action: "unregister", deviceId: "hu_..." })}
+                JSON.stringify({
+                  action: "unregister",
+                  userId: "<account ID>",
+                  deviceId: "<installation ID>",
+                })}
             </pre>
           </details>
           <div className="flex flex-wrap gap-2">
@@ -176,7 +267,7 @@ export function ProjectPush({
               <Button
                 variant="outline"
                 size="sm"
-                disabled={busy}
+                disabled={busy || (!info.enabled && !available)}
                 onClick={() =>
                   void change(
                     info.enabled ? "pushPause" : "pushEnable",
@@ -253,12 +344,12 @@ export function ProjectPush({
               aria-label="Test device ID"
               placeholder="Device ID"
               autoComplete="off"
-              disabled={!info.enabled || busy}
+              disabled={!info.enabled || !available || busy}
               value={device}
               onChange={(event) => setDevice(event.target.value)}
             />
             <Button
-              disabled={!info.enabled || busy || !device.trim()}
+              disabled={!info.enabled || !available || busy || !device.trim()}
               onClick={() =>
                 void change(
                   "pushTest",
