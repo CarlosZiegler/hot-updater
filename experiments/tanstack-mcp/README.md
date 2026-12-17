@@ -139,3 +139,83 @@ queried. The overview export keeps the latest 100 builds and substitutes
 local group labels for fingerprints. Groups have meaning only within that
 export. Versions, channel names and dates remain visible. Review them before
 sharing and keep private snapshots outside source control.
+
+## Apple release commands
+
+The optional `apple` command runs in the local CLI only. The MCP entry
+point has no release tools. Existing commands such as `builds` continue to
+read a snapshot. Use `apple builds` to query App Store Connect now.
+
+```sh
+node src/cli.ts apple status --app Demo
+node src/cli.ts apple builds --app Demo --limit 5
+node src/cli.ts apple uploads --app Demo
+node src/cli.ts apple submissions --app Demo
+node src/cli.ts apple testflight --app Demo
+node src/cli.ts apple build --app Demo --submit
+node src/cli.ts apple submit --app Demo --build 12 --verify
+node src/cli.ts apple distribute --app Demo --build 12 --group "$INTERNAL_GROUP_ID"
+node src/cli.ts apple metadata validate --app Demo
+node src/cli.ts apple metadata plan --app Demo
+node src/cli.ts apple metadata push --app Demo
+```
+
+The `hu-preview` launcher accepts the same arguments as `node src/cli.ts`.
+Status shows the configured version, expected build, latest Apple build,
+upload attempts, review submissions and TestFlight groups. An upload record
+can exist before Apple receives an IPA. Inspect pending files before deciding
+what to do. Group access does not confirm that a particular tester accepted
+an invitation.
+
+### Project adapter
+
+Install a trusted local release adapter and [asc](https://github.com/rorkai/App-Store-Connect-CLI)
+(tested with 5.9.1). The adapter runs local code and owns its Apple credentials.
+Never put signing material in a snapshot, repository or project mapping.
+Create a private `~/.config/hu-workspace-preview/apple.json` array with one
+entry per project. These values are illustrative.
+
+```json
+[
+  {
+    "name": "Demo",
+    "appId": "123456789",
+    "bundleIdentifier": "com.example.demo",
+    "root": "/absolute/path/to/reviewed-release",
+    "script": "demo",
+    "mobile": "/absolute/path/to/mobile",
+    "workflow": {
+      "repository": "example/demo",
+      "file": "ios.yml",
+      "branch": "release",
+      "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  }
+]
+```
+
+- The root contains `apps/mobile/zietec-ios.json` with the same app ID,
+  bundle identifier, marketing version (`version`) and `buildNumber` as strings.
+- The script prefix selects `scripts/demo-store.mjs` with `appleClient()`
+  and `assertCorporateApp(client, release)`. It must check the remote identity
+  before returning data or changing metadata. The CLI calls the same script
+  with pull, validate, plan, push or screenshots. The adapter owns metadata
+  review, screenshot approvals and its private workspace.
+- `scripts/demo.mjs` exports `plan(args)` and `execute(plan, { download })`.
+  It must verify the reviewed artifact, signature and release before any upload.
+  The optional mobile directory supplies the Hot Updater binary and its project
+  config for downloads. Use `--ipa` to select an existing file instead.
+- The optional workflow uses GitHub CLI. The branch head must match the configured
+  revision at dispatch time. The workflow accepts `submit=none` or
+  `submit=testflight`. A dispatch response only confirms the request.
+
+### Write boundaries
+
+`build`, `submit`, `distribute`, `metadata push` and `metadata screenshots`
+preview by default. Append `--confirm` only for the operation you reviewed.
+Build dispatch with `--submit` and direct upload both check for existing
+builds and upload attempts. Direct upload uses the reviewed IPA.
+Distribution only accepts an internal group from the chosen app and a valid
+unexpired build of the configured version. Automatic groups require no
+assignment. The CLI never submits an app for App Store review or deletes
+pending uploads. After an interrupted operation, inspect Apple before retrying.

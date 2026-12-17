@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 
+import { AppleError, appleUsage, parseApple } from "./apple.ts";
 import { importEas } from "./eas.ts";
 import { importSnapshot } from "./import.ts";
 import { validateMetadata } from "./metadata.ts";
@@ -28,7 +29,9 @@ App selection is exact and applies only to this command.
 
 Import: pnpm snapshot import --app <name> --as-of <UTC-time> <capture.json> ...
 EAS store builds: pnpm snapshot import-eas --app <name> --as-of <UTC-time> <builds.json or ->
-Offline ASC validation: pnpm snapshot metadata-validate <metadata-directory>`;
+Offline ASC validation: pnpm snapshot metadata-validate <metadata-directory>
+
+${appleUsage}`;
 
 function run() {
   const { values, positionals } = parseArgs({
@@ -102,7 +105,24 @@ function run() {
   }
 }
 
-if (process.argv.length === 2 || process.argv.includes("--help")) {
+if (process.argv[2] === "apple") {
+  if (process.argv.length === 3 || process.argv.includes("--help"))
+    console.log(appleUsage);
+  else {
+    try {
+      const command = parseApple(process.argv.slice(3));
+      const { runApple } = await import("./apple-host.ts");
+      console.log(JSON.stringify(await runApple(command), null, 2));
+    } catch (error) {
+      console.error(
+        error instanceof AppleError
+          ? error.message
+          : "Apple command failed. Check the arguments, local adapter, and Apple access. Verify remote state before retrying a write.",
+      );
+      process.exitCode = 1;
+    }
+  }
+} else if (process.argv.length === 2 || process.argv.includes("--help")) {
   console.log(usage);
 } else {
   try {
