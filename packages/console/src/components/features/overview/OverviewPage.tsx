@@ -25,6 +25,7 @@ import { getBuildOverview } from "@/lib/build-overview-rpc";
 import { formatByteSize } from "@/lib/native-builds";
 
 import { ActivityChart } from "./ActivityChart";
+import { AppleReleaseStatus } from "./AppleReleaseStatus";
 import { BuildComparison } from "./BuildComparison";
 
 function History({
@@ -196,12 +197,15 @@ export function OverviewPage() {
             </p>
           ) : (
             <>
+              {data.apple && platform !== "android" && (
+                <AppleReleaseStatus release={data.apple} />
+              )}
               {data.source && (
                 <p className="rounded-lg border bg-muted/40 px-4 py-3 text-sm">
                   {data.source} snapshot ·{" "}
                   {new Date(data.asOf).toISOString().slice(0, 10)} UTC ·{" "}
-                  {data.rows.length} builds. Only build history is included.
-                  Downloads and store submissions are unavailable.
+                  {data.rows.length} builds across all periods. Downloads and
+                  submissions are disabled in this preview.
                 </p>
               )}
               <section className="overflow-hidden rounded-xl border bg-card">

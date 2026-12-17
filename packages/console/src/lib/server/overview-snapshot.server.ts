@@ -1,3 +1,4 @@
+import { deliveries, selections, type AppleRelease } from "../apple-release";
 import { overviewLimit, type OverviewBuild } from "../build-overview";
 
 function label(value: unknown) {
@@ -17,9 +18,46 @@ function timestamp(value: unknown) {
   return value;
 }
 
+function release(input: unknown): AppleRelease | null {
+  if (input === undefined) return null;
+  if (!input || typeof input !== "object")
+    throw new Error("Invalid Apple summary");
+  const {
+    checkedAt,
+    version,
+    build,
+    activeInternalBuild,
+    delivery,
+    selection,
+    storeState,
+  } = input as AppleRelease;
+  const number = (v: unknown) =>
+    typeof v === "string" && /^[1-9]\d{0,8}$/.test(v);
+  if (
+    !number(build) ||
+    (activeInternalBuild !== null && !number(activeInternalBuild)) ||
+    typeof version !== "string" ||
+    !/^\d{1,10}(?:\.\d{1,10}){1,2}$/.test(version) ||
+    !deliveries.includes(delivery) ||
+    !selections.includes(selection) ||
+    (storeState !== null &&
+      (typeof storeState !== "string" || !/^[A-Z_]{1,60}$/.test(storeState)))
+  )
+    throw new Error("Invalid Apple summary");
+  return {
+    checkedAt: timestamp(checkedAt),
+    version,
+    build,
+    activeInternalBuild,
+    delivery,
+    selection,
+    storeState,
+  };
+}
+
 /** Only the projected summary is sent to browsers. No links or artifact paths. */
 export function readOverviewSnapshot(json: string) {
-  const { source, asOf, rows } = JSON.parse(json);
+  const { source, asOf, rows, apple } = JSON.parse(json);
   if (
     (source !== "EAS" && source !== "Hot Updater") ||
     !Array.isArray(rows) ||
@@ -49,6 +87,7 @@ export function readOverviewSnapshot(json: string) {
     };
   });
   return {
+    apple: release(apple),
     source: String(source),
     asOf: captured,
     rows: builds.sort((a, b) => b.created - a.created),

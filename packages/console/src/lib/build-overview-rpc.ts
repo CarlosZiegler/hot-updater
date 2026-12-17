@@ -17,5 +17,10 @@ export const getBuildOverview = createServerFn({ method: "GET" })
       order: "desc",
       limit: overviewLimit,
     });
-    return { source: null, rows: rows.map(overviewBuild), asOf: Date.now() };
+    return {
+      apple: null,
+      source: null,
+      rows: rows.map(overviewBuild),
+      asOf: Date.now(),
+    };
   });

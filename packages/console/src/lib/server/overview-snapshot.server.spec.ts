@@ -30,3 +30,36 @@ it("refuses oversized or inconsistent snapshots", () => {
   expect(() => read(Array(101).fill(row))).toThrow();
   expect(read([]).rows).toEqual([]);
 });
+
+it("only returns release summary fields and rejects unsafe values", () => {
+  const apple = {
+    checkedAt: 10,
+    version: "1.2.3",
+    build: "2",
+    delivery: "empty",
+    activeInternalBuild: "1",
+    storeState: "PREPARE_FOR_SUBMISSION",
+    selection: "none",
+  };
+  const parse = (fields: object) =>
+    readOverviewSnapshot(
+      JSON.stringify({
+        source: "Hot Updater",
+        rows: [],
+        asOf: 9,
+        apple: { ...apple, ...fields },
+      }),
+    );
+  expect(parse({ tester: "private", uploadId: "private" }).apple).toEqual(
+    apple,
+  );
+  for (const fields of [
+    { delivery: "uploaded" },
+    { activeInternalBuild: "private" },
+    { storeState: "address@example.com" },
+    { version: "url" },
+    { checkedAt: -1 },
+  ])
+    expect(() => parse(fields)).toThrow();
+  expect(read([]).apple).toBeNull();
+});
