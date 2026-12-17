@@ -96,3 +96,20 @@ it("summarizes all selected attempts without a list limit", () => {
     cli("insights", "example.json", "--app", "Atlas", "--limit", "1").status,
   ).toBe(1);
 });
+
+it("reads the stored validation report without ASC", () => {
+  expect(
+    JSON.parse(cli("metadata", "example.json", "--app", "Atlas").stdout),
+  ).toMatchObject({
+    validation: { valid: true, filesScanned: 2 },
+  });
+});
+
+it.each(["--check-urls", "--confirm", "--app"])(
+  "refuses extra ASC options (%s)",
+  (flag) => {
+    expect(cli("metadata-validate", "metadata", flag, "example").status).toBe(
+      1,
+    );
+  },
+);

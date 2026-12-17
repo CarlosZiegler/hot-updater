@@ -41,6 +41,18 @@ const buildRun = z.object({
   }),
 });
 const app = z.string().min(1).max(100);
+export const validationReport = z
+  .object({
+    filesScanned: z.int().nonnegative(),
+    errorCount: z.int().nonnegative(),
+    warningCount: z.int().nonnegative(),
+    valid: z.boolean(),
+  })
+  .refine(
+    (report) =>
+      report.valid === (report.errorCount === 0 && report.filesScanned > 0),
+  );
+
 const snapshot = z.object({
   asOf: z.iso.datetime(),
   apps: z
@@ -50,6 +62,7 @@ const snapshot = z.object({
         nativeBuilds: z.array(build),
         bundles: z.array(bundle),
         buildRuns: z.array(buildRun).optional(),
+        metadataValidation: validationReport.optional(),
       }),
     )
     .max(100),
@@ -62,6 +75,7 @@ export const scope = z.strictObject({
 export const filters = scope.extend({
   limit: z.int().min(1).max(50).optional(),
 });
+export const projectFilter = z.strictObject({ app });
 export const comparison = z.strictObject({
   app,
   from: z.uuid(),
@@ -198,6 +212,11 @@ export function openSnapshot(input: unknown, onlyApp?: string) {
         nativeBuilds: nativeBuilds.length,
         bundles: bundles.length,
       })),
+    }),
+    metadata: ({ app }: z.output<typeof projectFilter>) => ({
+      asOf,
+      app,
+      validation: project(app).metadataValidation ?? null,
     }),
     select,
     compare,

@@ -2,7 +2,13 @@ import { toolDefinition } from "@tanstack/ai";
 import { createMCPServer } from "@tanstack/ai-mcp/server";
 import { z } from "zod";
 
-import { comparison, filters, openSnapshot, scope } from "./snapshot.ts";
+import {
+  comparison,
+  filters,
+  openSnapshot,
+  projectFilter,
+  scope,
+} from "./snapshot.ts";
 
 const metadata = {
   annotations: { readOnlyHint: true, openWorldHint: false },
@@ -28,6 +34,13 @@ export function createSnapshotServer(input: unknown, onlyApp?: string) {
         inputSchema: scope,
         metadata,
       }).server(snapshot.insights),
+      toolDefinition({
+        name: "get_metadata_validation",
+        description:
+          "Read a saved App Store metadata validation summary. Null means no report was supplied. This never runs ASC or reads a new path.",
+        inputSchema: projectFilter,
+        metadata,
+      }).server(snapshot.metadata),
       toolDefinition({
         name: "list_apps",
         description:

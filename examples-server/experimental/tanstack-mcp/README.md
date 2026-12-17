@@ -87,3 +87,16 @@ pnpm snapshot insights example.json --app Compass --platform android
 The `get_insights` MCP tool takes an app and optional channel and platform. Results cover all selected records. The OTA counts summarize configured releases. A partial rollout is an enabled release with 1–999 cohorts out of 1,000. These settings do not measure adoption on devices.
 
 For cache totals add `buildRuns` to an app, one entry per build attempt. From the last line of `native-build ios --json` or `native-build android --json`, retain only `build.platform`, `build.channel`, `cache.hit` and `cache.uncacheable`. Replace non-null reasons with `"skipped"` before saving, as reasons can include local paths. Runs that skip caching are counted separately from misses. Omitting `buildRuns` returns `cache: null`, distinct from a recorded empty list.
+
+## Validate App Store metadata offline
+
+Use a locally installed [App Store Connect CLI](https://github.com/rorkai/App-Store-Connect-CLI) that supports `asc metadata validate` (tested with 5.9.1). Run the following in a terminal against your canonical metadata directory.
+
+```sh
+pnpm snapshot metadata-validate ./metadata
+pnpm snapshot metadata example.json --app Atlas
+```
+
+The first command invokes only offline validation with fixed options. It outputs the number of files, errors and warnings and the overall validity. Invalid metadata exits with status 1. For details, run `asc metadata validate --dir ./metadata` locally. No credentials, uploads or URL checks are needed.
+
+Copy the summary into that project's optional `metadataValidation` field after review. The second command and the MCP tool `get_metadata_validation` read only that saved report. An absent report returns `validation: null`. A successful local check cannot confirm which version is live or whether Apple will approve it.

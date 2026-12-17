@@ -29,6 +29,12 @@
           "submitted_to": null
         }
       ],
+      "metadataValidation": {
+        "filesScanned": 2,
+        "errorCount": 0,
+        "warningCount": 0,
+        "valid": true
+      },
       "buildRuns": [
         {
           "build": { "platform": "ios", "channel": "beta" },

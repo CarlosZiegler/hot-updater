@@ -1,11 +1,19 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 
-import { comparison, filters, openSnapshot, scope } from "./snapshot.ts";
+import { validateMetadata } from "./metadata.ts";
+import {
+  comparison,
+  filters,
+  openSnapshot,
+  projectFilter,
+  scope,
+} from "./snapshot.ts";
 
 const usage = `Usage: pnpm snapshot <command> <snapshot.json> [options]
 
   projects
+  metadata --app <name>
   insights --app <name> [--platform ios|android] [--channel <name>]
   fingerprints --app <name> --from <build-id> --to <build-id>
   builds --app <name> [filters]
@@ -13,7 +21,9 @@ const usage = `Usage: pnpm snapshot <command> <snapshot.json> [options]
   bundles --app <name> [filters]
 
 Filters: --platform ios|android, --channel <name>, --limit 1..50
-App selection is exact and applies only to this command.`;
+App selection is exact and applies only to this command.
+
+Offline ASC validation: pnpm snapshot metadata-validate <metadata-directory>`;
 
 function run() {
   const { values, positionals } = parseArgs({
@@ -30,6 +40,20 @@ function run() {
   const [command, file] = positionals;
   if (positionals.length !== 2 || !file)
     throw new Error("Expected a command and file");
+  if (command === "metadata-validate") {
+    if (Object.keys(values).length) throw new Error("Unexpected options");
+    try {
+      const report = validateMetadata(file);
+      if (!report.valid) process.exitCode = 1;
+      return report;
+    } catch {
+      console.error(
+        "Could not validate metadata. Check the directory, file format and ASC installation.",
+      );
+      process.exitCode = 1;
+      return;
+    }
+  }
   const input: unknown = JSON.parse(readFileSync(file, "utf8"));
   const snapshot = openSnapshot(input, values.app);
   const args = {
@@ -42,6 +66,8 @@ function run() {
       return snapshot.compare(comparison.parse(args));
     case "insights":
       return snapshot.insights(scope.parse(args));
+    case "metadata":
+      return snapshot.metadata(projectFilter.parse(args));
     case "projects":
       if (Object.keys(args).length) throw new Error("Unexpected options");
       return snapshot.listApps();
@@ -60,7 +86,8 @@ if (process.argv.length === 2 || process.argv.includes("--help")) {
   console.log(usage);
 } else {
   try {
-    console.log(JSON.stringify(run(), null, 2));
+    const result = run();
+    if (result !== undefined) console.log(JSON.stringify(result, null, 2));
   } catch {
     // Invalid flags and input records can include private data.
     console.error("Check the command, project name and snapshot.\n" + usage);

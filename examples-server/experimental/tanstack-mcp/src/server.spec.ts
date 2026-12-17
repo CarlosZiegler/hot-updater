@@ -18,6 +18,9 @@ beforeAll(async () => {
   const input = structuredClone(data);
   input.apps[0].nativeBuilds[1].artifact_storage_uri =
     "storage://private/example";
+  input.apps[0].metadataValidation.issues = [
+    { file: "private-metadata.json", message: "sensitive feedback" },
+  ];
   writeFileSync(file, JSON.stringify(input));
   await client.connect(
     new StdioClientTransport({
@@ -40,6 +43,7 @@ it("offers only read-only tools over stdio", async () => {
   expect(tools.map((tool) => tool.name).sort()).toEqual([
     "compare_fingerprints",
     "get_insights",
+    "get_metadata_validation",
     "list_apps",
     "list_bundles",
     "list_native_builds",
@@ -257,4 +261,28 @@ it("does not print file paths, cache keys or reasons", () => {
   const insights = openSnapshot(input).insights({ app: "Atlas" });
   expect(insights.cache?.skipped).toBe(2);
   expect(JSON.stringify(insights)).not.toContain("private");
+});
+
+it("reports only saved metadata counts and rejects file arguments", async () => {
+  const name = "get_metadata_validation";
+  const result = await client.callTool({ name, arguments: { app: "Atlas" } });
+  expect(result.structuredContent).toEqual({
+    app: "Atlas",
+    asOf: data.asOf,
+    validation: data.apps[0].metadataValidation,
+  });
+  expect(JSON.stringify(result)).not.toContain("private-metadata");
+  const other = await client.callTool({ name, arguments: { app: "Compass" } });
+  expect(other.structuredContent).toMatchObject({ validation: null });
+  const denied = await client.callTool({
+    name,
+    arguments: { app: "Atlas", dir: "metadata" },
+  });
+  expect(denied.isError).toBe(true);
+});
+
+it("rejects contradictory validation summaries", () => {
+  const input = structuredClone(data);
+  input.apps[0].metadataValidation.errorCount = 1;
+  expect(() => openSnapshot(input)).toThrow();
 });
