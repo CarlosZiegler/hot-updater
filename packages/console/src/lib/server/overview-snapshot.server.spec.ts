@@ -1,6 +1,9 @@
 import { expect, it } from "vitest";
 
-import { readOverviewSnapshot } from "./overview-snapshot.server";
+import {
+  readAppleRelease,
+  readOverviewSnapshot,
+} from "./overview-snapshot.server";
 
 const row = {
   version: "1.0 (1)",
@@ -41,6 +44,23 @@ it("only returns release summary fields and rejects unsafe values", () => {
     storeState: "PREPARE_FOR_SUBMISSION",
     selection: "none",
   };
+  expect(
+    readAppleRelease(
+      JSON.stringify({
+        app: "Demo",
+        apple: { ...apple, tester: "private" },
+        rows: ["private"],
+      }),
+    ),
+  ).toEqual({ ...apple, app: "Demo" });
+  for (const invalid of [
+    "{",
+    "null",
+    JSON.stringify({ apple }),
+    JSON.stringify({ app: "demo@example.com", apple }),
+    JSON.stringify({ app: "Demo", apple: { ...apple, version: "bad" } }),
+  ])
+    expect(readAppleRelease(invalid)).toBeNull();
   const parse = (fields: object) =>
     readOverviewSnapshot(
       JSON.stringify({

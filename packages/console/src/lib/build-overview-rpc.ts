@@ -18,7 +18,11 @@ export const getBuildOverview = createServerFn({ method: "GET" })
       limit: overviewLimit,
     });
     return {
-      apple: null,
+      apple: config.appleRelease
+        ? (await import("./server/overview-snapshot.server")).readAppleRelease(
+            config.appleRelease,
+          )
+        : null,
       source: null,
       rows: rows.map(overviewBuild),
       asOf: Date.now(),

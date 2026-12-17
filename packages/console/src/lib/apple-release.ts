@@ -12,6 +12,7 @@ export const deliveries = [
 export const selections = ["selected", "other", "none", "unknown"] as const;
 
 export interface AppleRelease {
+  app?: string;
   checkedAt: number;
   version: string;
   build: string;

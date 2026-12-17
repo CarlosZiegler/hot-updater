@@ -18,6 +18,7 @@ import type {
 export interface ResolvedConsoleConfig {
   readonly gitUrl?: string;
   readonly overviewSnapshot?: string;
+  readonly appleRelease?: string;
   /** Who may approve iOS devices, trimmed and lower-cased: none when empty. */
   readonly deviceApprovers: readonly string[];
   /** The server's database, or its admin API. */
@@ -77,6 +78,9 @@ export const resolveConsoleConfig = async (
   const { database, storage, plugins = [] } = config;
   const { gitUrl, deviceApprovers = [] } = config.console ?? {};
   const consoleOptions = {
+    ...(config.console?.appleRelease === undefined
+      ? {}
+      : { appleRelease: config.console.appleRelease }),
     ...(config.console?.overviewSnapshot === undefined
       ? {}
       : { overviewSnapshot: config.console.overviewSnapshot }),

@@ -55,6 +55,17 @@ function release(input: unknown): AppleRelease | null {
   };
 }
 
+/** An optional release must never replace or interrupt the live registry. */
+export function readAppleRelease(json: string): AppleRelease | null {
+  try {
+    const { app, apple } = JSON.parse(json);
+    const summary = release(apple);
+    return summary && { ...summary, app: label(app) };
+  } catch {
+    return null;
+  }
+}
+
 /** Only the projected summary is sent to browsers. No links or artifact paths. */
 export function readOverviewSnapshot(json: string) {
   const { source, asOf, rows, apple } = JSON.parse(json);

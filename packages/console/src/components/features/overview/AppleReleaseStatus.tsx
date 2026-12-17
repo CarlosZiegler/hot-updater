@@ -114,7 +114,9 @@ export function AppleReleaseStatus({ release }: { release: AppleRelease }) {
       className="overflow-hidden rounded-xl border bg-card"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 sm:px-6">
-        <h3 className="text-sm font-semibold">iOS {version}</h3>
+        <h3 className="text-sm font-semibold">
+          {release.app && release.app + " · "}iOS {version}
+        </h3>
         <time
           dateTime={date}
           className="text-xs tabular-nums text-muted-foreground"

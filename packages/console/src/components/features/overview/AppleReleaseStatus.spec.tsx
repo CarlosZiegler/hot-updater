@@ -35,3 +35,8 @@ it("distinguishes a processed build from internal availability", () => {
   expect(screen.getByText(/Select a build/)).toBeTruthy();
   expect(screen.getByText("Draft")).toBeTruthy();
 });
+
+it("names the app above a shared build registry", () => {
+  render(<AppleReleaseStatus release={{ ...release, app: "Demo" }} />);
+  expect(screen.getByText("Demo · iOS 1.0")).toBeTruthy();
+});
