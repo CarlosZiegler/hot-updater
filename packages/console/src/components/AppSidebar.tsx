@@ -51,9 +51,7 @@ export function AppSidebar({
 }) {
   const { setOpenMobile } = useSidebar();
   const closeMobileSidebar = () => setOpenMobile(false);
-  const [signingOut, setSigningOut] = useState(false);
   const featureUi = useFeatureUi();
-  const { theme, setTheme } = useTheme();
   const routerState = useRouterState();
   const currentPath = routerState.location.pathname;
 
@@ -71,6 +69,7 @@ export function AppSidebar({
       link: (
         <Link
           to="/"
+          hash={workspace?.managedApps ? "shared" : undefined}
           onClick={closeMobileSidebar}
           search={{
             afterReleaseId: undefined,
@@ -111,33 +110,12 @@ export function AppSidebar({
     ),
   ];
 
-  const signOut = async () => {
-    setSigningOut(true);
-    try {
-      // Only an iPhone or iPad holds this Safari's proof of itself.
-      if (isIosBrowser(navigator)) {
-        await forgetKeptIosDevice(
-          consolePathFromRouter(window.location, routerState.location.pathname),
-        );
-      }
-      const response = await fetch("/api/auth/sign-out", {
-        body: "{}",
-        headers: { "content-type": "application/json" },
-        method: "POST",
-      });
-      if (!response.ok) throw new Error("Sign-out failed. Please try again.");
-      window.location.reload();
-    } catch {
-      setSigningOut(false);
-      toast.error("Sign-out failed. Please try again.");
-    }
-  };
-
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader className="h-12 justify-center">
         <Link
           to="/"
+          hash={workspace?.managedApps ? "shared" : undefined}
           onClick={closeMobileSidebar}
           search={{
             afterReleaseId: undefined,
@@ -171,10 +149,10 @@ export function AppSidebar({
                 <SidebarMenuButton
                   isActive={currentPath === "/projects"}
                   render={<Link to="/projects" onClick={closeMobileSidebar} />}
-                  tooltip="Projects"
+                  tooltip="Project workspace"
                 >
                   <FolderKanban />
-                  <span>Projects</span>
+                  <span>Project workspace</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             </SidebarMenu>
@@ -224,44 +202,80 @@ export function AppSidebar({
         ) : null}
       </SidebarContent>
 
-      <SidebarFooter>
-        <SidebarMenu>
-          {canSignOut ? (
-            <SidebarMenuItem>
-              <SidebarMenuButton
-                disabled={signingOut}
-                onClick={() => void signOut()}
-                tooltip="Sign out"
-              >
-                <LogOut />
-                <span>{signingOut ? "Signing out…" : "Sign out"}</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          ) : null}
+      <ConsoleFooter canSignOut={canSignOut} currentPath={currentPath} />
+    </Sidebar>
+  );
+}
+
+export function ConsoleFooter({
+  canSignOut,
+  currentPath,
+}: {
+  canSignOut: boolean;
+  currentPath: string;
+}) {
+  const [signingOut, setSigningOut] = useState(false);
+  const { theme, setTheme } = useTheme();
+  const signOut = async () => {
+    setSigningOut(true);
+    try {
+      // Only an iPhone or iPad holds this Safari's proof of itself.
+      if (isIosBrowser(navigator)) {
+        await forgetKeptIosDevice(
+          consolePathFromRouter(window.location, currentPath),
+        );
+      }
+      const response = await fetch("/api/auth/sign-out", {
+        body: "{}",
+        headers: { "content-type": "application/json" },
+        method: "POST",
+      });
+      if (!response.ok) throw new Error("Sign-out failed. Please try again.");
+      window.location.reload();
+    } catch {
+      setSigningOut(false);
+      toast.error("Sign-out failed. Please try again.");
+    }
+  };
+
+  return (
+    <SidebarFooter>
+      <SidebarMenu>
+        {canSignOut ? (
           <SidebarMenuItem>
             <SidebarMenuButton
-              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-              tooltip={theme === "dark" ? "Light mode" : "Dark mode"}
+              disabled={signingOut}
+              onClick={() => void signOut()}
+              tooltip="Sign out"
             >
-              {theme === "dark" ? (
-                <Sun className="h-4 w-4" />
-              ) : (
-                <Moon className="h-4 w-4" />
-              )}
-              <span>{theme === "dark" ? "Light mode" : "Dark mode"}</span>
+              <LogOut />
+              <span>{signingOut ? "Signing out…" : "Sign out"}</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
-        </SidebarMenu>
-        {/* The Console's license asks a hosted service to keep this notice. */}
-        <a
-          href="https://hot-updater.dev"
-          target="_blank"
-          rel="noreferrer"
-          className="px-2 pb-1 text-[11px] text-sidebar-foreground/60 hover:text-sidebar-foreground group-data-[collapsible=icon]:hidden max-md:flex max-md:min-h-11 max-md:items-center"
-        >
-          Powered by hot-updater
-        </a>
-      </SidebarFooter>
-    </Sidebar>
+        ) : null}
+        <SidebarMenuItem>
+          <SidebarMenuButton
+            onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+            tooltip={theme === "dark" ? "Light mode" : "Dark mode"}
+          >
+            {theme === "dark" ? (
+              <Sun className="h-4 w-4" />
+            ) : (
+              <Moon className="h-4 w-4" />
+            )}
+            <span>{theme === "dark" ? "Light mode" : "Dark mode"}</span>
+          </SidebarMenuButton>
+        </SidebarMenuItem>
+      </SidebarMenu>
+      {/* The Console's license asks a hosted service to keep this notice. */}
+      <a
+        href="https://hot-updater.dev"
+        target="_blank"
+        rel="noreferrer"
+        className="px-2 pb-1 text-[11px] text-sidebar-foreground/60 hover:text-sidebar-foreground group-data-[collapsible=icon]:hidden max-md:flex max-md:min-h-11 max-md:items-center"
+      >
+        Powered by hot-updater
+      </a>
+    </SidebarFooter>
   );
 }

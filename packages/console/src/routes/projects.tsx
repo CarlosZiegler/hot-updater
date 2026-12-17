@@ -1,31 +1,44 @@
 import { createFileRoute, useLoaderData } from "@tanstack/react-router";
 
+import { ProjectOperations } from "@/components/features/workspaces/ProjectOperations";
 import {
-  CliPairing,
-  ProjectOperations,
-} from "@/components/features/workspaces/ProjectOperations";
-import { Projects } from "@/components/features/workspaces/Projects";
-import { SidebarTrigger } from "@/components/ui/sidebar";
-export const Route = createFileRoute("/projects")({ component: ProjectsRoute });
+  Projects,
+  type ProjectSearch,
+} from "@/components/features/workspaces/Projects";
+import { SidebarProvider } from "@/components/ui/sidebar";
+
+export const Route = createFileRoute("/projects")({
+  validateSearch: (raw: Record<string, unknown>): ProjectSearch => {
+    const search: ProjectSearch = {};
+    for (const key of ["account", "app", "tab", "pair", "invite"] as const) {
+      if (Object.hasOwn(raw, key) && raw[key] != null)
+        search[key] = String(raw[key]);
+    }
+    return search;
+  },
+  component: ProjectsRoute,
+});
 function ProjectsRoute() {
   const { access } = useLoaderData({ from: "__root__" });
   const owner =
-    access.status === "authorized" && access.principal.workspace?.managedApps;
+    access.status === "authorized" && !!access.principal.workspace?.managedApps;
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
   if (
     !owner &&
     !(access.status === "forbidden" && access.principal.managedApps)
   )
     return <p className="p-5">Projects are unavailable.</p>;
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
-      <header className="flex items-center gap-3 border-b px-4 py-3">
-        {owner && <SidebarTrigger />}
-        <h1 className="font-semibold">Projects</h1>
-      </header>
-      <main className="mx-auto flex max-w-5xl flex-col gap-5 p-4 text-sm md:p-8">
-        <CliPairing />
-        <Projects>{(app) => <ProjectOperations app={app} />}</Projects>
-      </main>
-    </div>
+    <SidebarProvider>
+      <Projects
+        key={search.account}
+        search={search}
+        shared={owner}
+        go={(next, replace) => void navigate({ search: next, replace })}
+      >
+        {(app, view) => <ProjectOperations app={app} view={view} />}
+      </Projects>
+    </SidebarProvider>
   );
 }

@@ -2,6 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import {
   createRootRouteWithContext,
   HeadContent,
+  Navigate,
   Outlet,
   useRouterState,
   Scripts,
@@ -169,6 +170,9 @@ function AuthorizedConsole({
   workspace?: ConsoleWorkspace;
 }) {
   const schema = useSchemaMigration();
+  const path = useRouterState({ select: (s) => s.location.pathname });
+  const href = useRouterState({ select: (s) => s.location.href });
+  const [enteredAtHome] = useState(href === "/");
   useEffect(() => {
     if (
       import.meta.env.DEV &&
@@ -178,6 +182,10 @@ function AuthorizedConsole({
       void import("react-grab");
     }
   }, []);
+  if (workspace?.managedApps && enteredAtHome && href === "/" && !schema.status)
+    return <Navigate to="/projects" replace />;
+  if (workspace?.managedApps && path === "/projects" && !schema.status)
+    return <Outlet />;
   return (
     <SidebarProvider>
       <AppSidebar workspace={workspace} canSignOut={canSignOut} />
@@ -198,6 +206,8 @@ function AuthorizedConsole({
 function GuestConsole() {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const [error, setError] = useState(false);
+  if (path === "/") return <Navigate to="/projects" replace />;
+  if (path === "/projects") return <Outlet />;
   const logout = async () => {
     const response = await fetch("/api/auth/sign-out", {
       method: "POST",
@@ -216,13 +226,9 @@ function GuestConsole() {
           Sign out
         </button>
       </header>
-      {path === "/projects" ? (
-        <Outlet />
-      ) : (
-        <a className="m-auto underline" href="/projects">
-          Open your projects
-        </a>
-      )}
+      <a className="m-auto underline" href="/projects">
+        Open your projects
+      </a>
       <a
         className="p-3 text-xs text-muted-foreground"
         href="https://hot-updater.dev"

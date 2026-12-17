@@ -208,6 +208,7 @@ function EditAccess({
 }
 
 export function ProjectAccess({
+  accountId,
   app,
   userId,
   pending,
@@ -216,6 +217,7 @@ export function ProjectAccess({
   reset,
 }: {
   app: App;
+  accountId?: string;
   userId: string;
   pending: boolean;
   save: (action: AppAction, done: () => void) => void;
@@ -230,7 +232,7 @@ export function ProjectAccess({
   };
   const copy = async (id: string) => {
     try {
-      await navigator.clipboard.writeText(inviteUrl(id));
+      await navigator.clipboard.writeText(inviteUrl(id, accountId));
       setManualLink(undefined);
       toast.success("Invitation link copied. Share it privately.");
     } catch {
@@ -303,7 +305,7 @@ export function ProjectAccess({
                       className="basis-full font-mono"
                       aria-label={`Invitation link for ${invite.email}`}
                       readOnly
-                      value={inviteUrl(invite.id)}
+                      value={inviteUrl(invite.id, accountId)}
                       onFocus={(event) => event.target.select()}
                     />
                   )}

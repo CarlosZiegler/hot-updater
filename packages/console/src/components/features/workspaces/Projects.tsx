@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Copy, Mail, Plus, Terminal } from "lucide-react";
+import { ChevronRight, Pin, Copy, Mail, Plus, Terminal } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -14,8 +14,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { SidebarInset, SidebarTrigger } from "@/components/ui/sidebar";
 import { cn } from "@/lib/utils";
 
+import { AccountDialog } from "./AccountDialog";
 import {
   type App,
   type AppAction,
@@ -25,8 +27,20 @@ import {
   roles,
 } from "./apps";
 import { ProjectAccess } from "./ProjectAccess";
+import {
+  ProjectNavigation,
+  projectSection,
+  type Section,
+} from "./ProjectNavigation";
+import { CliPairing } from "./ProjectOperations";
 
-const queryKey = ["project-registry"] as const;
+export type ProjectSearch = {
+  account?: string;
+  app?: string;
+  tab?: string;
+  invite?: string;
+  pair?: string;
+};
 
 function NewProject({
   organization,
@@ -131,8 +145,8 @@ function NewProject({
   );
 }
 
-function ProjectIdentity({ app }: { app: App }) {
-  const command = `hu projects link ${app.slug}`;
+function ProjectIdentity({ app, accountId }: { app: App; accountId?: string }) {
+  const command = `hu projects link ${app.slug}${accountId && /^[a-zA-Z0-9_-]+$/.test(accountId) ? " --account " + accountId : ""}`;
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(command);
@@ -176,73 +190,111 @@ function ProjectIdentity({ app }: { app: App }) {
   );
 }
 
-function projectSearch() {
-  return new URLSearchParams(
-    typeof window === "undefined" ? "" : window.location.search,
-  );
-}
-
 export function Projects({
   children,
+  shared,
+  search,
+  go,
 }: {
-  children?: (app: {
-    id: string;
-    name: string;
-    slug: string;
-    role: string;
-  }) => ReactNode;
+  children: (app: App, view: Section) => ReactNode;
+  shared: boolean;
+  search: ProjectSearch;
+  go: (next: ProjectSearch, replace?: boolean) => void;
 }) {
   const client = useQueryClient();
-  const [search, setSearch] = useState(projectSearch);
+  const queryKey = ["project-registry", search.account] as const;
   const [creating, setCreating] = useState(false);
-  const [filter, setFilter] = useState("");
+  const [dialog, setDialog] = useState<"organization" | "team">();
   const [notice, setNotice] = useState("");
-  useEffect(() => {
-    const sync = () => setSearch(projectSearch());
-    window.addEventListener("popstate", sync);
-    return () => window.removeEventListener("popstate", sync);
-  }, []);
+  const [filter, setFilter] = useState("");
   const projects = useQuery({
     queryKey,
-    queryFn: ({ signal }) => appsRequest(undefined, signal),
+    queryFn: ({ signal }) => appsRequest(undefined, signal, search.account),
     enabled: typeof window !== "undefined",
     retry: false,
     gcTime: 0,
   });
-  // Pin the first project so an automatic refresh can never move an action to
-  // a different project if the list changes or access is revoked.
-  const firstSlug = projects.data?.apps[0]?.slug;
+  const registry = projects.isError ? undefined : projects.data;
+  const accountId = registry?.accountId;
+  const [pinned, setPinned] = useState<string>();
+  const pinKey = registry
+    ? JSON.stringify(["hu.project.pin", registry.userId, registry.accountId])
+    : undefined;
   useEffect(() => {
-    if (!firstSlug || search.has("app")) return;
-    const pinned = new URLSearchParams(search);
-    pinned.set("app", firstSlug);
-    setSearch(pinned);
-  }, [firstSlug, search]);
-  const select = (slug: string) => {
-    const url = new URL(window.location.href);
-    url.searchParams.delete("invite");
-    url.searchParams.set("app", slug);
-    window.history.replaceState(window.history.state, "", url);
-    setSearch(url.searchParams);
-    setFilter("");
+    try {
+      setPinned(
+        pinKey ? (localStorage.getItem(pinKey) ?? undefined) : undefined,
+      );
+    } catch {
+      setPinned(undefined);
+    }
+  }, [pinKey]);
+  function pin(id: string) {
+    if (!pinKey) return;
+    const value = pinned === id ? undefined : id;
+    try {
+      if (value) localStorage.setItem(pinKey, value);
+      else localStorage.removeItem(pinKey);
+      setPinned(value);
+    } catch {
+      toast.error("Could not save your pinned project.");
+    }
+  }
+  const requested = search.app;
+  const selected = requested
+    ? (registry?.apps.find((app) => app.slug === requested) ??
+      registry?.apps.find((app) => app.id === requested))
+    : undefined;
+  const section = selected ? projectSection(selected, search.tab) : undefined;
+  useEffect(() => {
+    if (accountId && !search.account && !search.invite && !search.pair)
+      go({ ...search, account: accountId }, true);
+  }, [accountId, search, go]);
+  function reset() {
+    mutation.reset();
     setNotice("");
-  };
+    setCreating(false);
+    setDialog(undefined);
+    setFilter("");
+  }
+  function select(app: App, tab?: Section) {
+    reset();
+    const view = projectSection(app, tab).id;
+    go({
+      account: accountId,
+      app: app.slug,
+      ...(view === "builds" ? {} : { tab: view }),
+    });
+  }
   const mutation = useMutation({
-    mutationFn: (action: AppAction) => appsRequest(action),
+    mutationFn: (action: AppAction) =>
+      appsRequest(action, undefined, accountId),
     retry: false,
     onSuccess: async (registry, action) => {
       await client.cancelQueries({ queryKey });
+      if (action.action === "createAccount") {
+        client.setQueryData(["project-registry", registry.accountId], registry);
+        setDialog(undefined);
+        go({ account: registry.accountId });
+        toast.success("Organization created.");
+        return;
+      }
       client.setQueryData<Registry>(queryKey, registry);
+      if (action.action === "setAppleTeam") {
+        setDialog(undefined);
+        toast.success("Apple team updated.");
+        return;
+      }
       if (action.action === "create") {
         setCreating(false);
-        select(action.slug);
+        go({ account: registry.accountId, app: action.slug });
         setNotice("Project created.");
       } else if (action.action === "accept") {
         const accepted = projects.data?.pending.find(
           (invite) => invite.id === action.invitationId,
         );
         const joined = registry.apps.find((app) => app.id === accepted?.appId);
-        if (joined) select(joined.slug);
+        if (joined) select(joined);
         setNotice("Invitation accepted.");
       } else {
         toast.success(
@@ -257,41 +309,22 @@ export function Projects({
     },
   });
 
-  if (projects.isError) {
-    return (
-      <div role="alert" className="flex flex-wrap items-center gap-3 text-sm">
-        {projects.error instanceof TypeError
-          ? "Unable to load projects. Check your connection."
-          : projects.error.message}
-        <Button
-          variant="outline"
-          className="max-lg:h-11"
-          onClick={() => void projects.refetch()}
-        >
-          Retry
-        </Button>
-      </div>
-    );
-  }
-  if (!projects.data)
-    return (
-      <p role="status" className="text-sm text-muted-foreground">
-        Loading projects…
-      </p>
-    );
-
-  const { organization, apps, canCreate, userId, pending } = projects.data;
-  const requested = search.get("app");
-  const invitation = search.get("invite");
-  const selected = requested
-    ? (apps.find((app) => app.slug === requested) ??
-      apps.find((app) => app.id === requested))
-    : apps[0];
-  const visible = apps.filter((app) =>
-    `${app.name} ${app.slug}`
-      .toLowerCase()
-      .includes(filter.trim().toLowerCase()),
-  );
+  const {
+    organization = "",
+    apps = [],
+    canCreate = false,
+    userId = "",
+    pending = [],
+  } = registry ?? {};
+  const invitation = search.invite;
+  const visible = apps
+    .filter((app) =>
+      (app.name + " " + app.slug)
+        .toLowerCase()
+        .includes(filter.trim().toLowerCase()),
+    )
+    .sort((a, b) => Number(b.id === pinned) - Number(a.id === pinned));
+  const activeAccount = registry?.accounts?.find((a) => a.id === accountId);
   const linkedInvite = pending.find((item) => item.id === invitation);
   const invitations = linkedInvite
     ? [linkedInvite, ...pending.filter((item) => item !== linkedInvite)]
@@ -303,193 +336,308 @@ export function Projects({
       : mutation.error?.message;
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl min-w-0 flex-col gap-5 text-sm">
-      <section
-        aria-label="Available projects"
-        className="flex min-w-0 flex-col gap-3"
-      >
-        <div className="flex flex-wrap items-center gap-3">
-          <h2 className="min-w-0 break-all text-base font-semibold">
-            {organization}
-          </h2>
-          <span className="text-xs text-muted-foreground">
-            {apps.length} {apps.length === 1 ? "project" : "projects"}
+    <>
+      <ProjectNavigation
+        pinned={pinned}
+        registry={registry}
+        selected={selected}
+        section={section?.id}
+        shared={shared}
+        busy={busy}
+        select={select}
+        create={() => {
+          reset();
+          setCreating(true);
+        }}
+        directory={() => {
+          reset();
+          go({ account: accountId });
+        }}
+        account={(id) => {
+          reset();
+          go({ account: id });
+        }}
+        createAccount={() => {
+          reset();
+          setDialog("organization");
+        }}
+        appleTeam={() => {
+          reset();
+          setDialog("team");
+        }}
+      />
+      <SidebarInset className="min-w-0 min-h-0 overflow-hidden">
+        <header className="flex h-14 shrink-0 items-center gap-3 border-b px-4 text-sm">
+          <SidebarTrigger />
+          <span className="min-w-0 truncate text-muted-foreground">
+            {selected?.name ?? organization}
           </span>
-          <div className="ml-auto flex max-w-full flex-wrap gap-2">
-            {apps.length > 6 && (
-              <Input
-                type="search"
-                aria-label="Find a project"
-                placeholder="Find a project"
-                className="sm:w-48"
-                value={filter}
-                onChange={(event) => setFilter(event.target.value)}
-              />
-            )}
-            {canCreate && (
+          <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
+          <h1 className="shrink-0 font-semibold">
+            {section?.label ?? "All projects"}
+          </h1>
+          {selected && (
+            <>
               <Button
-                disabled={busy}
-                className="max-lg:h-11"
-                onClick={() => {
-                  mutation.reset();
-                  setCreating(true);
-                }}
+                variant="ghost"
+                size="icon"
+                className="ml-auto"
+                aria-pressed={pinned === selected.id}
+                aria-label={
+                  pinned === selected.id ? "Unpin project" : "Pin project"
+                }
+                title={pinned === selected.id ? "Unpin project" : "Pin project"}
+                onClick={() => pin(selected.id)}
               >
-                <Plus data-icon="inline-start" />
-                New project
+                <Pin
+                  className={
+                    pinned === selected.id
+                      ? "fill-current text-primary"
+                      : "text-muted-foreground"
+                  }
+                />
               </Button>
+              <Badge variant="outline" className="max-sm:hidden">
+                {roles[selected.role].label}
+              </Badge>
+            </>
+          )}
+        </header>
+        <div
+          key={JSON.stringify([accountId, selected?.id, section?.id])}
+          className="min-h-0 flex-1 overflow-y-auto"
+        >
+          <div className="mx-auto flex w-full max-w-6xl min-w-0 flex-col gap-5 p-4 text-sm md:p-8">
+            {projects.isError && (
+              <div role="alert" className="flex flex-wrap items-center gap-3">
+                {projects.error instanceof TypeError
+                  ? "Unable to load projects. Check your connection."
+                  : projects.error.message}
+                <Button
+                  variant="outline"
+                  onClick={() => void projects.refetch()}
+                >
+                  Retry
+                </Button>
+                {search.account && (
+                  <Button variant="outline" onClick={() => go({})}>
+                    Your organizations
+                  </Button>
+                )}
+              </div>
+            )}
+            {projects.isPending && <p role="status">Loading projects…</p>}
+            {registry && (
+              <>
+                {search.pair && <CliPairing />}
+                {(!selected || invitation) && (
+                  <>
+                    {invitation && !linkedInvite && (
+                      <p role="alert" className="text-muted-foreground">
+                        This invitation is unavailable. It may have expired or
+                        belong to another account.
+                      </p>
+                    )}
+                    {invitations.map((item) => (
+                      <div
+                        key={item.id}
+                        className={cn(
+                          "flex flex-wrap items-center gap-3 rounded-xl border bg-card p-4",
+                          item.id === invitation && "border-primary/60",
+                        )}
+                      >
+                        <Mail
+                          aria-hidden
+                          className="size-4 text-muted-foreground"
+                        />
+                        <div className="min-w-0 flex-1 basis-48">
+                          <p
+                            id={`invitation-${item.id}`}
+                            className="break-words font-medium"
+                          >
+                            Join {item.name} as {roles[item.role].label}
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            {roles[item.role].scope} Expires{" "}
+                            {new Date(item.expiresAt).toLocaleDateString("en", {
+                              dateStyle: "medium",
+                            })}
+                            .
+                          </p>
+                        </div>
+                        <Button
+                          className="max-lg:h-11"
+                          disabled={busy}
+                          aria-describedby={`invitation-${item.id}`}
+                          onClick={() =>
+                            mutation.mutate({
+                              action: "accept",
+                              invitationId: item.id,
+                            })
+                          }
+                        >
+                          Accept invitation
+                        </Button>
+                      </div>
+                    ))}
+                    {mutation.variables?.action === "accept" && error && (
+                      <p role="alert" className="text-destructive">
+                        {error}
+                      </p>
+                    )}
+                  </>
+                )}
+                {notice && <p role="status">{notice}</p>}
+                {requested !== undefined && !selected && (
+                  <p role="alert">
+                    This project is unavailable. Choose a project you have
+                    access to.
+                  </p>
+                )}
+                {!selected && (
+                  <section
+                    aria-label="Available projects"
+                    className="grid min-w-0 gap-4"
+                  >
+                    <div className="flex items-center gap-3">
+                      <h2 className="min-w-0 flex-1 truncate text-xl font-semibold">
+                        {organization}
+                      </h2>
+                      {canCreate && (
+                        <Button
+                          disabled={busy}
+                          onClick={() => {
+                            reset();
+                            setCreating(true);
+                          }}
+                        >
+                          <Plus />
+                          New project
+                        </Button>
+                      )}
+                    </div>
+                    {apps.length > 0 ? (
+                      <>
+                        {apps.length > 6 && (
+                          <Input
+                            type="search"
+                            aria-label="Filter projects"
+                            placeholder="Filter projects…"
+                            value={filter}
+                            onChange={(e) => setFilter(e.target.value)}
+                          />
+                        )}
+                        {!visible.length ? (
+                          <p role="status">No matching projects.</p>
+                        ) : (
+                          <div className="divide-y overflow-hidden rounded-xl border bg-card">
+                            {visible.map((app) => (
+                              <button
+                                key={app.id}
+                                type="button"
+                                className="flex w-full min-w-0 items-center gap-3 p-4 text-left hover:bg-accent"
+                                disabled={busy}
+                                onClick={() => select(app)}
+                              >
+                                <span className="min-w-0 flex-1">
+                                  <span className="block truncate font-medium">
+                                    {app.name}
+                                  </span>
+                                  <span className="block truncate text-xs text-muted-foreground">
+                                    {app.slug}
+                                  </span>
+                                </span>
+                                {app.id === pinned && (
+                                  <Pin
+                                    aria-label="Pinned"
+                                    className="size-4 text-muted-foreground"
+                                  />
+                                )}
+                                <Badge variant="outline">
+                                  {roles[app.role].label}
+                                </Badge>
+                                <ChevronRight className="size-4 text-muted-foreground" />
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      !pending.length && (
+                        <p className="text-muted-foreground">
+                          {canCreate
+                            ? "Create your first project to connect an app."
+                            : "Ask an admin to invite you to a project."}
+                        </p>
+                      )
+                    )}
+                  </section>
+                )}
+                {selected && section && (
+                  <section
+                    key={JSON.stringify([
+                      userId,
+                      selected.id,
+                      selected.role,
+                      section.id,
+                    ])}
+                    aria-label="Selected project"
+                    className="flex min-w-0 flex-col gap-5"
+                  >
+                    {section.id === "cli" ? (
+                      <>
+                        <ProjectIdentity app={selected} accountId={accountId} />
+                        {!search.pair && <CliPairing />}
+                      </>
+                    ) : section.id === "members" &&
+                      selected.role === "admin" ? (
+                      <ProjectAccess
+                        accountId={accountId}
+                        app={selected}
+                        userId={userId}
+                        pending={busy}
+                        error={creating || dialog ? undefined : error}
+                        save={(action, done) =>
+                          mutation.mutate(action, { onSuccess: done })
+                        }
+                        reset={mutation.reset}
+                      />
+                    ) : (
+                      children(selected, section.id)
+                    )}
+                  </section>
+                )}
+                {dialog &&
+                  ((dialog === "organization" && registry.canCreateAccount) ||
+                    (dialog === "team" && activeAccount && canCreate)) && (
+                    <AccountDialog
+                      account={dialog === "team" ? activeAccount : undefined}
+                      busy={busy}
+                      error={error}
+                      close={reset}
+                      save={(action) => mutation.mutate(action)}
+                    />
+                  )}
+                {creating && canCreate && (
+                  <NewProject
+                    key={userId}
+                    organization={organization}
+                    close={() => {
+                      setCreating(false);
+                      mutation.reset();
+                    }}
+                    pending={busy}
+                    error={error}
+                    create={(name, slug) =>
+                      mutation.mutate({ action: "create", name, slug })
+                    }
+                  />
+                )}
+              </>
             )}
           </div>
         </div>
-        {invitation && !linkedInvite && (
-          <p role="alert" className="text-muted-foreground">
-            This invitation is unavailable. It may have expired or belong to
-            another account.
-          </p>
-        )}
-        {invitations.map((item) => (
-          <div
-            key={item.id}
-            className={cn(
-              "flex flex-wrap items-center gap-3 rounded-xl border bg-card p-4",
-              item.id === invitation && "border-primary/60",
-            )}
-          >
-            <Mail aria-hidden className="size-4 text-muted-foreground" />
-            <div className="min-w-0 flex-1 basis-48">
-              <p
-                id={`invitation-${item.id}`}
-                className="break-words font-medium"
-              >
-                Join {item.name} as {roles[item.role].label}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                {roles[item.role].scope} Expires{" "}
-                {new Date(item.expiresAt).toLocaleDateString("en", {
-                  dateStyle: "medium",
-                })}
-                .
-              </p>
-            </div>
-            <Button
-              className="max-lg:h-11"
-              disabled={busy}
-              aria-describedby={`invitation-${item.id}`}
-              onClick={() =>
-                mutation.mutate({ action: "accept", invitationId: item.id })
-              }
-            >
-              Accept invitation
-            </Button>
-          </div>
-        ))}
-        {mutation.variables?.action === "accept" && error && (
-          <p role="alert" className="text-destructive">
-            {error}
-          </p>
-        )}
-        {notice && (
-          <p role="status" className="text-xs text-muted-foreground">
-            {notice}
-          </p>
-        )}
-        {apps.length === 0 && pending.length === 0 ? (
-          <div className="rounded-xl border border-dashed p-6 text-center">
-            <p className="font-medium">No projects yet</p>
-            <p className="mt-1 text-muted-foreground">
-              {canCreate
-                ? "Create your first project to connect an app."
-                : "Ask an admin to invite you to a project."}
-            </p>
-          </div>
-        ) : visible.length === 0 && filter ? (
-          <p role="status">No matching projects.</p>
-        ) : (
-          <div className="grid max-h-80 min-w-0 grid-cols-1 gap-2 overflow-y-auto p-0.5 sm:grid-cols-2 lg:grid-cols-3">
-            {visible.map((app) => (
-              <button
-                key={app.id}
-                type="button"
-                aria-pressed={selected?.id === app.id}
-                disabled={busy}
-                onClick={() => {
-                  mutation.reset();
-                  select(app.slug);
-                }}
-                className="flex min-w-0 cursor-pointer items-center gap-3 rounded-xl border bg-card p-3 text-left outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-primary/60 aria-pressed:bg-primary/5"
-              >
-                <span
-                  aria-hidden
-                  className="grid size-9 shrink-0 place-items-center rounded-lg border bg-background text-base font-semibold"
-                >
-                  {Array.from(app.name)[0]?.toUpperCase()}
-                </span>
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate font-medium">{app.name}</span>
-                  <span className="truncate text-xs text-muted-foreground">
-                    {app.slug} · {roles[app.role].label}
-                  </span>
-                </span>
-                {selected?.id === app.id && (
-                  <Check aria-hidden className="size-4 shrink-0 text-primary" />
-                )}
-              </button>
-            ))}
-          </div>
-        )}
-      </section>
-      {selected ? (
-        <section
-          key={JSON.stringify([userId, selected.id, selected.role])}
-          aria-label="Selected project"
-          className="flex min-w-0 flex-col gap-5 border-t pt-5"
-        >
-          <ProjectIdentity app={selected} />
-          {children?.({
-            id: selected.id,
-            name: selected.name,
-            slug: selected.slug,
-            role: selected.role,
-          })}
-          {selected.role === "admin" && (
-            <ProjectAccess
-              app={selected}
-              userId={userId}
-              pending={busy}
-              error={
-                creating || mutation.variables?.action === "accept"
-                  ? undefined
-                  : error
-              }
-              save={(action, done) =>
-                mutation.mutate(action, { onSuccess: done })
-              }
-              reset={mutation.reset}
-            />
-          )}
-        </section>
-      ) : (
-        requested && (
-          <p role="alert">
-            This project is unavailable. Choose a project you have access to.
-          </p>
-        )
-      )}
-      {creating && canCreate && (
-        <NewProject
-          key={userId}
-          organization={organization}
-          close={() => {
-            setCreating(false);
-            mutation.reset();
-          }}
-          pending={busy}
-          error={error}
-          create={(name, slug) =>
-            mutation.mutate({ action: "create", name, slug })
-          }
-        />
-      )}
-    </div>
+      </SidebarInset>
+    </>
   );
 }

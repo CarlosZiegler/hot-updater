@@ -7,10 +7,17 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
+import { SidebarProvider } from "@/components/ui/sidebar";
+import { TooltipProvider } from "@/components/ui/tooltip";
+
 import { type App, type Registry, inviteUrl, projectSlug } from "./apps";
-import { Projects } from "./Projects";
+import { Projects, type ProjectSearch } from "./Projects";
+vi.mock("@/components/ThemeProvider", () => ({
+  useTheme: () => ({ theme: "dark", setTheme: vi.fn() }),
+}));
 
 const app: App = {
   id: "app-one",
@@ -75,17 +82,40 @@ function mount({
     return Response.json(registry, { status });
   });
   vi.stubGlobal("fetch", request);
+  function TestWorkspace() {
+    const [params, setParams] = useState<ProjectSearch>(
+      Object.fromEntries(new URLSearchParams(search)),
+    );
+    return (
+      <TooltipProvider>
+        <SidebarProvider>
+          <Projects
+            shared={false}
+            key={params.account}
+            search={params}
+            go={(next) => {
+              const url = new URL("/projects", window.location.origin);
+              for (const [key, value] of Object.entries(next))
+                if (value) url.searchParams.set(key, value);
+              window.history.pushState(null, "", url);
+              setParams(next);
+            }}
+          >
+            {(current, view) => (
+              <input
+                aria-label="Project operation"
+                data-view={view}
+                defaultValue={current.slug}
+              />
+            )}
+          </Projects>
+        </SidebarProvider>
+      </TooltipProvider>
+    );
+  }
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <Projects>
-        {(current) => (
-          <input
-            key="marker"
-            aria-label="Project operation"
-            defaultValue={current.slug}
-          />
-        )}
-      </Projects>
+      <TestWorkspace />
     </QueryClientProvider>,
   );
   return request;
@@ -95,14 +125,15 @@ it("switches projects, clears operation state and hides management for viewers",
   mount({ search: "?app=app-one" });
   const operation = await screen.findByLabelText("Project operation");
   fireEvent.change(operation, { target: { value: "local draft" } });
-  expect(screen.getAllByRole("button", { name: "Remove" })).toHaveLength(1);
-  expect(screen.getAllByRole("button", { name: "Change role" })).toHaveLength(
-    1,
-  );
-  fireEvent.click(screen.getByRole("button", { name: /North/ }));
+  expect(screen.getByRole("button", { name: "Members" })).toBeDefined();
+  expect(screen.queryByText("North")).toBeNull();
+  fireEvent.click(screen.getByLabelText("Switch project, Atlas"));
+  fireEvent.click(await screen.findByRole("option", { name: /North/ }));
   expect(window.location.search).toBe("?app=north");
   expect(screen.getByDisplayValue("north")).toBeDefined();
+  fireEvent.click(screen.getByRole("button", { name: "CLI" }));
   expect(screen.getByText("hu projects link north")).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Members" })).toBeNull();
   expect(screen.queryByText("Project access")).toBeNull();
   expect(screen.queryByRole("button", { name: "Invite member" })).toBeNull();
 });
@@ -182,6 +213,7 @@ it("invites with viewer permissions by default and copies a link without unrelat
     expiresAt,
   };
   const request = mount({
+    search: "?app=atlas&tab=members",
     result: { ...initial, apps: [{ ...app, invitations: [invitation] }] },
   });
   fireEvent.click(await screen.findByRole("button", { name: "Invite member" }));
@@ -213,7 +245,7 @@ it("invites with viewer permissions by default and copies a link without unrelat
 });
 
 it("changes the selected member's role only after explicit confirmation", async () => {
-  const request = mount();
+  const request = mount({ search: "?app=atlas&tab=members" });
   fireEvent.click(await screen.findByRole("button", { name: "Change role" }));
   const dialog = within(await screen.findByRole("dialog"));
   const button = dialog.getByRole("button", { name: "Change role" });
@@ -241,7 +273,7 @@ it("changes the selected member's role only after explicit confirmation", async 
 });
 
 it("requires confirmation to revoke access to one app", async () => {
-  const request = mount();
+  const request = mount({ search: "?app=atlas&tab=members" });
   fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
   expect(request).toHaveBeenCalledTimes(1);
   expect(
@@ -272,6 +304,7 @@ it("denies project detail on forbidden responses", async () => {
 
 it("cancels a pending link only after confirmation and uses the returned project state", async () => {
   const request = mount({
+    search: "?app=atlas&tab=members",
     registry: {
       ...initial,
       apps: [
@@ -327,11 +360,14 @@ it("keeps the form open on a slug conflict without echoing the server response",
 });
 
 it("keeps the active project when another project sorts first after a change", async () => {
-  mount({ result: { ...initial, apps: [other, app] } });
+  mount({
+    search: "?app=atlas&tab=members",
+    result: { ...initial, apps: [other, app] },
+  });
   fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
   fireEvent.click(screen.getByRole("button", { name: "Remove access" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(screen.getByDisplayValue("atlas")).toBeDefined();
+  expect(screen.getByLabelText("Switch project, Atlas")).toBeDefined();
 });
 
 it("shows the linked invitation first without sharing unrelated query parameters", async () => {
@@ -361,4 +397,71 @@ it("never displays a malformed project slug as a command to run", async () => {
     "Unable to read project details",
   );
   expect(screen.queryByText(/hu projects link/)).toBeNull();
+});
+
+it("keeps the active tool on project switch and discards the previous draft", async () => {
+  mount({ search: "?app=atlas&tab=push" });
+  const first = await screen.findByLabelText("Project operation");
+  fireEvent.change(first, { target: { value: "private draft" } });
+  fireEvent.click(screen.getByLabelText("Switch project, Atlas"));
+  fireEvent.click(await screen.findByRole("option", { name: /North/ }));
+  expect(window.location.search).toBe("?app=north&tab=push");
+  expect(screen.getByDisplayValue("north").getAttribute("data-view")).toBe(
+    "push",
+  );
+  expect(screen.queryByDisplayValue("private draft")).toBeNull();
+  expect(screen.queryByRole("link", { name: "Shared backend" })).toBeNull();
+});
+
+it("resets the project on account switch even with identical project slugs", async () => {
+  const accounts = [
+    { id: "a", name: "Studio" },
+    { id: "b", name: "Labs" },
+  ];
+  const request = mount({
+    search: "?account=a&app=atlas&tab=activity",
+    registry: { ...initial, organization: "Studio", accountId: "a", accounts },
+  });
+  fireEvent.click(await screen.findByLabelText("Switch organization, Studio"));
+  request.mockResolvedValueOnce(
+    Response.json({
+      ...initial,
+      organization: "Labs",
+      accountId: "b",
+      accounts,
+      apps: [{ ...app, id: "different", name: "Another app" }],
+    }),
+  );
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Labs" }));
+  await screen.findByText("Another app");
+  expect(window.location.search).toBe("?account=b");
+  expect(screen.queryByLabelText("Project operation")).toBeNull();
+  expect(request.mock.calls.at(-1)?.[0]).toBe("/api/auth/apps?account=b");
+  expect(inviteUrl("i", "b")).toBe(
+    window.location.origin + "/projects?account=b&invite=i",
+  );
+});
+
+it("keeps the Apple team on the selected organization and allows clearing it", async () => {
+  const registry = {
+    ...initial,
+    accountId: "a",
+    accounts: [{ id: "a", name: "Demo", appleTeamId: "ABCDEFGHI1" }],
+  };
+  const request = mount({ search: "?account=a", registry, result: registry });
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Apple Developer" }),
+  );
+  fireEvent.change(screen.getByDisplayValue("ABCDEFGHI1"), {
+    target: { value: "" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await waitFor(() =>
+    expect(request).toHaveBeenLastCalledWith(
+      "/api/auth/apps?account=a",
+      expect.objectContaining({
+        body: JSON.stringify({ action: "setAppleTeam", appleTeamId: null }),
+      }),
+    ),
+  );
 });

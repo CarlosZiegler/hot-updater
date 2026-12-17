@@ -29,6 +29,7 @@ vi.mock("@tanstack/react-router", () => ({
       providers: [],
     }),
   }),
+  useRouterState: () => "/",
   HeadContent: () => null,
   Outlet: () => <div>Current route</div>,
   Scripts: () => null,

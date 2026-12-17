@@ -40,7 +40,11 @@ export type App = {
   invitations: (Invitation & { email: string })[];
 };
 
+export type Account = { id: string; name: string; appleTeamId?: string | null };
 export type Registry = {
+  accountId?: string;
+  accounts?: Account[];
+  canCreateAccount?: boolean;
   userId: string;
   organization: string;
   canCreate: boolean;
@@ -49,6 +53,13 @@ export type Registry = {
 };
 
 export type AppAction =
+  | {
+      action: "createAccount";
+      name: string;
+      slug: string;
+      appleTeamId?: string;
+    }
+  | { action: "setAppleTeam"; appleTeamId: string | null }
   | { action: "create"; name: string; slug: string }
   | { action: "invite"; appId: string; email: string; role: Role }
   | { action: "role"; appId: string; userId: string; role: Role }
@@ -65,8 +76,9 @@ export function projectSlug(name: string) {
     .replace(/^-|-$/g, "");
 }
 
-export function inviteUrl(id: string) {
+export function inviteUrl(id: string, accountId?: string) {
   const url = new URL("/projects", window.location.origin);
+  if (accountId) url.searchParams.set("account", accountId);
   url.searchParams.set("invite", id);
   return url.href;
 }
@@ -108,18 +120,24 @@ function validProject(app: App) {
 export async function appsRequest(
   action?: AppAction,
   signal?: AbortSignal,
+  accountId?: string,
 ): Promise<Registry> {
-  const response = await fetch("/api/auth/apps", {
-    cache: "no-store",
-    signal,
-    ...(action
-      ? {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(action),
-        }
-      : { method: "GET" }),
-  });
+  const response = await fetch(
+    accountId
+      ? "/api/auth/apps?account=" + encodeURIComponent(accountId)
+      : "/api/auth/apps",
+    {
+      cache: "no-store",
+      signal,
+      ...(action
+        ? {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(action),
+          }
+        : { method: "GET" }),
+    },
+  );
   if (!response.ok) {
     switch (response.status) {
       case 401:
@@ -134,11 +152,13 @@ export async function appsRequest(
         throw new Error("Check the details and try again.");
       case 409:
         throw new Error(
-          action?.action === "create"
-            ? "That project slug is taken. Choose a different one."
-            : action?.action === "invite"
-              ? "Check whether this person already has access or a pending invitation."
-              : "This access has changed. Refresh the list and try again.",
+          action?.action === "createAccount"
+            ? "Organization slug unavailable. Choose a different one."
+            : action?.action === "create"
+              ? "That project slug is taken. Choose a different one."
+              : action?.action === "invite"
+                ? "Check whether this person already has access or a pending invitation."
+                : "This access has changed. Refresh the list and try again.",
         );
       default:
         throw new Error("The project service is unavailable. Try again later.");
@@ -150,6 +170,20 @@ export async function appsRequest(
     typeof state.userId !== "string" ||
     typeof state.organization !== "string" ||
     typeof state.canCreate !== "boolean" ||
+    (accountId &&
+      action?.action !== "createAccount" &&
+      state.accountId !== accountId) ||
+    (state.accounts !== undefined &&
+      (!Array.isArray(state.accounts) ||
+        !state.accounts.every(
+          (a) =>
+            a &&
+            typeof a.name === "string" &&
+            typeof a.id === "string" &&
+            a.id &&
+            (a.appleTeamId == null || /^[A-Z0-9]{10}$/.test(a.appleTeamId)),
+        ) ||
+        !state.accounts.some((a) => a.id === state.accountId))) ||
     !Array.isArray(state.apps) ||
     !Array.isArray(state.pending) ||
     !state.apps.every(validProject) ||

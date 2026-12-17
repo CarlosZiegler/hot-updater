@@ -260,13 +260,17 @@ function Settings({
   );
 }
 const date = (n: number) => new Date(n).toLocaleString();
-export function ProjectOperations({ app }: { app: App }) {
-  const [view, setView] = useState(() =>
-    typeof window !== "undefined" &&
-    new URLSearchParams(location.search).get("tab") === "push"
-      ? "Push notifications"
-      : "Builds",
-  );
+export function ProjectOperations({ app, view }: { app: App; view: string }) {
+  if (view === "push")
+    return (
+      <section className="grid min-w-0 gap-4 rounded-xl border bg-card p-4">
+        <ProjectPush app={app} />
+      </section>
+    );
+  return <ProjectDetails app={app} view={view} />;
+}
+
+function ProjectDetails({ app, view }: { app: App; view: string }) {
   const query = useQuery({
     queryKey: ["app-details", app.id, app.role],
     queryFn: () => operation<Summary>({ action: "details", appId: app.id }),
@@ -291,37 +295,8 @@ export function ProjectOperations({ app }: { app: App }) {
   if (!info) return <p role="status">Loading project…</p>;
   return (
     <div className="min-w-0 overflow-hidden rounded-xl border bg-card">
-      <nav
-        aria-label="Project tools"
-        className="flex gap-1 overflow-x-auto border-b p-2"
-      >
-        {[
-          "Builds",
-          "Activity",
-          "Push notifications",
-          ...(app.role === "viewer" ? [] : ["Configuration"]),
-        ].map((tab) => (
-          <Button
-            type="button"
-            key={tab}
-            variant={view === tab ? "secondary" : "ghost"}
-            size="sm"
-            aria-pressed={tab === view}
-            onClick={() => {
-              setView(tab);
-              const url = new URL(location.href);
-              if (tab === "Push notifications")
-                url.searchParams.set("tab", "push");
-              else url.searchParams.delete("tab");
-              history.replaceState(history.state, "", url);
-            }}
-          >
-            {tab}
-          </Button>
-        ))}
-      </nav>
       <div className="grid min-w-0 gap-4 p-4">
-        {view === "Builds" && (
+        {view === "builds" && (
           <>
             {info.apple && <AppleReleaseStatus release={info.apple} />}
             {info.builds.length === 0 ? (
@@ -373,7 +348,7 @@ export function ProjectOperations({ app }: { app: App }) {
             )}
           </>
         )}
-        {view === "Activity" && (
+        {view === "activity" && (
           <>
             <p className="text-muted-foreground">
               CLI results describe local commands. Store processing is tracked
@@ -402,14 +377,13 @@ export function ProjectOperations({ app }: { app: App }) {
               ))}
           </>
         )}
-        {view === "Configuration" && (
+        {view === "configuration" && app.role !== "viewer" && (
           <Settings
             app={app}
             values={info.values}
             reload={() => void query.refetch()}
           />
         )}
-        {view === "Push notifications" && <ProjectPush app={app} />}
       </div>
     </div>
   );
