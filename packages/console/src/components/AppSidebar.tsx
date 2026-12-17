@@ -5,6 +5,7 @@ import { toast } from "sonner";
 
 import { useFeatureUi } from "@/components/features/FeatureSlots";
 import { isIosBrowser } from "@/components/features/native-builds/IosInstall";
+import { ProjectSwitcher } from "@/components/features/workspaces/ProjectSwitcher";
 import { HotUpdaterLogo } from "@/components/HotUpdaterLogo";
 import { useTheme } from "@/components/ThemeProvider";
 import {
@@ -23,6 +24,8 @@ import {
 import { forgetKeptIosDevice } from "@/lib/ios-devices-api";
 import { consolePathFromRouter } from "@/lib/native-builds";
 
+import type { ConsoleWorkspace } from "../index";
+
 type NavigationItem = {
   readonly label: string;
   readonly icon: ReactNode;
@@ -30,7 +33,13 @@ type NavigationItem = {
   readonly link: ReactElement;
 };
 
-export function AppSidebar({ canSignOut = false }: { canSignOut?: boolean }) {
+export function AppSidebar({
+  canSignOut = false,
+  workspace,
+}: {
+  canSignOut?: boolean;
+  workspace?: ConsoleWorkspace;
+}) {
   const { setOpenMobile } = useSidebar();
   const closeMobileSidebar = () => setOpenMobile(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -140,6 +149,7 @@ export function AppSidebar({ canSignOut = false }: { canSignOut?: boolean }) {
       </SidebarHeader>
 
       <SidebarContent>
+        {workspace ? <ProjectSwitcher workspace={workspace} /> : null}
         <SidebarGroup>
           <SidebarGroupLabel>Navigation</SidebarGroupLabel>
           <SidebarGroupContent>

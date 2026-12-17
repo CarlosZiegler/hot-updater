@@ -6,8 +6,24 @@ import type {
 
 export type ConsoleAuthProvider = "google" | "github";
 
+/** An authorized project has its own console origin and isolated data bindings. */
+export type ConsoleProject = Readonly<{
+  id: string;
+  name: string;
+  organizationId: string;
+  organizationName: string;
+  url: string;
+}>;
+
+export type ConsoleWorkspace = Readonly<{
+  currentProjectId: string;
+  projects: readonly ConsoleProject[];
+  canManageMembers: boolean;
+}>;
+
 export type ConsolePrincipal = Readonly<{
   email: string;
+  workspace?: ConsoleWorkspace;
   name?: string | null;
   image?: string | null;
 }>;

@@ -22,6 +22,8 @@ import {
 import { consoleFeaturesQueryOptions } from "@/lib/console-features-api";
 import { useSchemaMigration } from "@/lib/schema-migration-api";
 
+import type { ConsoleWorkspace } from "../index";
+
 import appCss from "../styles.css?url";
 
 const LOCAL_DEBUG_HOSTS = new Set(["127.0.0.1", "localhost"]);
@@ -148,10 +150,21 @@ function RootLayout() {
     return <ConsoleAccessPage access={access} providers={providers} />;
   }
 
-  return <AuthorizedConsole canSignOut={providers.length > 0} />;
+  return (
+    <AuthorizedConsole
+      workspace={access.principal.workspace}
+      canSignOut={providers.length > 0}
+    />
+  );
 }
 
-function AuthorizedConsole({ canSignOut }: { canSignOut: boolean }) {
+function AuthorizedConsole({
+  canSignOut,
+  workspace,
+}: {
+  canSignOut: boolean;
+  workspace?: ConsoleWorkspace;
+}) {
   const schema = useSchemaMigration();
   useEffect(() => {
     if (
@@ -164,7 +177,7 @@ function AuthorizedConsole({ canSignOut }: { canSignOut: boolean }) {
   }, []);
   return (
     <SidebarProvider>
-      <AppSidebar canSignOut={canSignOut} />
+      <AppSidebar workspace={workspace} canSignOut={canSignOut} />
       <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
         {schema.status ? (
           <SchemaMigrationRequired
