@@ -19,9 +19,9 @@ export const getBuildOverview = createServerFn({ method: "GET" })
     });
     return {
       apple: config.appleRelease
-        ? (await import("./server/overview-snapshot.server")).readAppleRelease(
-            config.appleRelease,
-          )
+        ? await (
+            await import("./server/overview-snapshot.server")
+          ).loadAppleRelease(config.appleRelease)
         : null,
       source: null,
       rows: rows.map(overviewBuild),

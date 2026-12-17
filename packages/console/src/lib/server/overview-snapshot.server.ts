@@ -104,3 +104,15 @@ export function readOverviewSnapshot(json: string) {
     rows: builds.sort((a, b) => b.created - a.created),
   };
 }
+
+// Resolve on every authorized request, even when the host config is cached.
+export async function loadAppleRelease(
+  source: string | (() => Promise<string | null>),
+) {
+  try {
+    const json = typeof source === "function" ? await source() : source;
+    return json ? readAppleRelease(json) : null;
+  } catch {
+    return null;
+  }
+}

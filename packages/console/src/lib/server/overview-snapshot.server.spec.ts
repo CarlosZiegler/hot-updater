@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 
 import {
+  loadAppleRelease,
   readAppleRelease,
   readOverviewSnapshot,
 } from "./overview-snapshot.server";
@@ -82,4 +83,34 @@ it("only returns release summary fields and rejects unsafe values", () => {
   ])
     expect(() => parse(fields)).toThrow();
   expect(read([]).apple).toBeNull();
+});
+
+it("refreshes the projection and keeps build history available during outages", async () => {
+  let checkedAt = 1;
+  const source = async () =>
+    JSON.stringify({
+      app: "Demo",
+      apple: {
+        checkedAt,
+        build: "3",
+        version: "1.0",
+        delivery: "valid",
+        activeInternalBuild: "3",
+        storeState: null,
+        selection: "unknown",
+        tester: "private",
+      },
+    });
+  expect((await loadAppleRelease(source))?.checkedAt).toBe(1);
+  checkedAt++;
+  expect((await loadAppleRelease(source))?.checkedAt).toBe(2);
+  expect(
+    await loadAppleRelease(async () => {
+      throw new Error("Offline");
+    }),
+  ).toBeNull();
+  expect(await loadAppleRelease(async () => null)).toBeNull();
+  expect(await loadAppleRelease(await source())).toEqual(
+    await loadAppleRelease(source),
+  );
 });

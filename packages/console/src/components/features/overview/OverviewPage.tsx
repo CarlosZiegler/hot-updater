@@ -110,6 +110,7 @@ export function OverviewPage() {
     queryKey: ["build-overview"],
     queryFn: () => getBuildOverview(),
     staleTime: 60_000,
+    refetchInterval: 5 * 60_000,
     retry: false,
   });
   const data = query.data;

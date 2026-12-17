@@ -65,7 +65,7 @@ export type HotUpdaterConsoleConfig = Readonly<{
     /** Optional host-provided preview history, isolated from the build registry. */
     overviewSnapshot?: string;
     /** A named Apple release summary alongside the live registry. */
-    appleRelease?: string;
+    appleRelease?: string | (() => Promise<string | null>);
     /**
      * The signed-in emails that may approve iPhones and iPads for ad hoc
      * builds, each of which the next build registers with your Apple account
