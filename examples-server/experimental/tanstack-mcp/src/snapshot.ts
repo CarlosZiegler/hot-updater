@@ -29,6 +29,17 @@ const bundle = row.extend({
   enabled: z.boolean(),
   rollout_cohort_count: z.int().min(0).max(1000),
 });
+const channel = z.string().min(1).max(255);
+const buildRun = z.object({
+  build: z.object({ platform, channel }),
+  cache: z.object({
+    hit: z.enum(["storage", "local"]).nullable(),
+    uncacheable: z
+      .string()
+      .nullable()
+      .transform((reason) => reason !== null),
+  }),
+});
 const app = z.string().min(1).max(100);
 const snapshot = z.object({
   asOf: z.iso.datetime(),
@@ -38,14 +49,17 @@ const snapshot = z.object({
         name: app,
         nativeBuilds: z.array(build),
         bundles: z.array(bundle),
+        buildRuns: z.array(buildRun).optional(),
       }),
     )
     .max(100),
 });
-export const filters = z.strictObject({
+export const scope = z.strictObject({
   app,
-  channel: z.string().min(1).max(255).optional(),
+  channel: channel.optional(),
   platform: platform.optional(),
+});
+export const filters = scope.extend({
   limit: z.int().min(1).max(50).optional(),
 });
 export const comparison = z.strictObject({
@@ -100,14 +114,63 @@ export function openSnapshot(input: unknown, onlyApp?: string) {
     };
   }
 
+  function matchesScope(
+    filter: z.output<typeof scope>,
+    platform: string,
+    channel: string,
+  ) {
+    return (
+      (!filter.platform || filter.platform === platform) &&
+      (!filter.channel || filter.channel === channel)
+    );
+  }
+
+  function insights(filter: z.output<typeof scope>) {
+    const { buildRuns, bundles } = project(filter.app);
+    const runs = buildRuns?.filter(({ build }) =>
+      matchesScope(filter, build.platform, build.channel),
+    );
+    const releases = bundles.filter((record) =>
+      matchesScope(filter, record.platform, record.channel_id),
+    );
+    const enabled = releases.filter((record) => record.enabled);
+    return {
+      asOf,
+      ...filter,
+      cache:
+        runs === undefined
+          ? null
+          : {
+              runs: runs.length,
+              localHits: runs.filter(({ cache }) => cache.hit === "local")
+                .length,
+              storageHits: runs.filter(({ cache }) => cache.hit === "storage")
+                .length,
+              misses: runs.filter(
+                ({ cache }) => cache.hit === null && !cache.uncacheable,
+              ).length,
+              skipped: runs.filter(
+                ({ cache }) => cache.hit === null && cache.uncacheable,
+              ).length,
+            },
+      ota: {
+        releases: releases.length,
+        enabled: enabled.length,
+        disabled: releases.length - enabled.length,
+        partialRollouts: enabled.filter(
+          ({ rollout_cohort_count: count }) => count > 0 && count < 1000,
+        ).length,
+      },
+    };
+  }
+
   function select(
     kind: "nativeBuilds" | "bundles" | "submissions",
     filter: z.output<typeof filters>,
   ) {
     const entry = project(filter.app);
     const inScope = (record: z.output<typeof row>) =>
-      (!filter.platform || filter.platform === record.platform) &&
-      (!filter.channel || filter.channel === record.channel_id);
+      matchesScope(filter, record.platform, record.channel_id);
     const matches =
       kind === "submissions"
         ? entry.nativeBuilds
@@ -138,5 +201,6 @@ export function openSnapshot(input: unknown, onlyApp?: string) {
     }),
     select,
     compare,
+    insights,
   };
 }

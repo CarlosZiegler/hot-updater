@@ -39,6 +39,7 @@ it("offers only read-only tools over stdio", async () => {
   const { tools } = await client.listTools();
   expect(tools.map((tool) => tool.name).sort()).toEqual([
     "compare_fingerprints",
+    "get_insights",
     "list_apps",
     "list_bundles",
     "list_native_builds",
@@ -205,4 +206,55 @@ it("refuses ambiguous or cross-platform comparisons", () => {
   expect(() => openSnapshot(input).compare(comparison)).toThrow(
     "one matching build",
   );
+});
+
+it("reports cache activity per run, excluding other channels", async () => {
+  const request = {
+    name: "get_insights",
+    arguments: { app: "Atlas", channel: "beta" },
+  };
+  const response = await client.callTool(request);
+  expect(response.structuredContent).toMatchObject({
+    cache: { runs: 3, storageHits: 1, localHits: 1, misses: 1, skipped: 0 },
+    ota: { releases: 0 },
+  });
+  const result = await client.callTool({
+    ...request,
+    arguments: { app: "Compass", platform: "android" },
+  });
+  expect(result.structuredContent).toMatchObject({
+    cache: null,
+    ota: { releases: 1, enabled: 1, disabled: 0, partialRollouts: 1 },
+  });
+});
+
+it("counts disabled and zero or full rollouts separately from partial rollouts", () => {
+  const input = structuredClone(data);
+  const items = input.apps[1].bundles;
+  items.push(
+    { ...items[0], enabled: false },
+    { ...items[0], rollout_cohort_count: 0 },
+    { ...items[0], rollout_cohort_count: 1000 },
+  );
+  expect(openSnapshot(input).insights({ app: "Compass" }).ota).toEqual({
+    releases: 4,
+    enabled: 3,
+    disabled: 1,
+    partialRollouts: 1,
+  });
+  expect(
+    openSnapshot(input).insights({ app: "Compass", platform: "ios" }).ota
+      .releases,
+  ).toBe(0);
+});
+
+it("does not print file paths, cache keys or reasons", () => {
+  const input = structuredClone(data);
+  input.apps[0].buildRuns.push({
+    build: { platform: "ios", channel: "beta", artifactPath: "private.ipa" },
+    cache: { hit: null, key: "private-build-key", uncacheable: "private-path" },
+  });
+  const insights = openSnapshot(input).insights({ app: "Atlas" });
+  expect(insights.cache?.skipped).toBe(2);
+  expect(JSON.stringify(insights)).not.toContain("private");
 });

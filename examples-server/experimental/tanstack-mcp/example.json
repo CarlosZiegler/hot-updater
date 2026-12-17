@@ -29,6 +29,24 @@
           "submitted_to": null
         }
       ],
+      "buildRuns": [
+        {
+          "build": { "platform": "ios", "channel": "beta" },
+          "cache": { "hit": null, "uncacheable": null }
+        },
+        {
+          "build": { "platform": "ios", "channel": "beta" },
+          "cache": { "hit": "local", "uncacheable": null }
+        },
+        {
+          "build": { "platform": "ios", "channel": "beta" },
+          "cache": { "hit": "storage", "uncacheable": null }
+        },
+        {
+          "build": { "platform": "ios", "channel": "preview" },
+          "cache": { "hit": null, "uncacheable": "--no-cache" }
+        }
+      ],
       "bundles": []
     },
     {

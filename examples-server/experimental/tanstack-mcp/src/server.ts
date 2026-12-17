@@ -2,7 +2,7 @@ import { toolDefinition } from "@tanstack/ai";
 import { createMCPServer } from "@tanstack/ai-mcp/server";
 import { z } from "zod";
 
-import { comparison, filters, openSnapshot } from "./snapshot.ts";
+import { comparison, filters, openSnapshot, scope } from "./snapshot.ts";
 
 const metadata = {
   annotations: { readOnlyHint: true, openWorldHint: false },
@@ -21,6 +21,13 @@ export function createSnapshotServer(input: unknown, onlyApp?: string) {
         inputSchema: comparison,
         metadata,
       }).server(snapshot.compare),
+      toolDefinition({
+        name: "get_insights",
+        description:
+          "Summarize recorded build cache outcomes and configured OTA releases for one app. Missing cache data returns null. Rollout counts do not measure installed updates.",
+        inputSchema: scope,
+        metadata,
+      }).server(snapshot.insights),
       toolDefinition({
         name: "list_apps",
         description:

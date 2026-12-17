@@ -76,3 +76,14 @@ pnpm snapshot fingerprints example.json --app Atlas \
 ```
 
 Include the optional `fingerprint_hash` in each native build. Use `compare_fingerprints` with `app`, `from` and `to` in MCP. Both IDs must identify one build each in that app on the same platform. The result gives `same`, `different` or `unknown` (missing fingerprint), and reports whether the channels match separately. Hash equality by itself cannot predict OTA delivery or cache reuse.
+
+## Cache activity and OTA rollout settings
+
+```sh
+pnpm snapshot insights example.json --app Atlas --channel beta
+pnpm snapshot insights example.json --app Compass --platform android
+```
+
+The `get_insights` MCP tool takes an app and optional channel and platform. Results cover all selected records. The OTA counts summarize configured releases. A partial rollout is an enabled release with 1–999 cohorts out of 1,000. These settings do not measure adoption on devices.
+
+For cache totals add `buildRuns` to an app, one entry per build attempt. From the last line of `native-build ios --json` or `native-build android --json`, retain only `build.platform`, `build.channel`, `cache.hit` and `cache.uncacheable`. Replace non-null reasons with `"skipped"` before saving, as reasons can include local paths. Runs that skip caching are counted separately from misses. Omitting `buildRuns` returns `cache: null`, distinct from a recorded empty list.

@@ -82,3 +82,17 @@ it("compares selected build IDs on the same platform", () => {
   );
   expect(JSON.parse(result.stdout)).toMatchObject({ status: "different" });
 });
+
+it("summarizes all selected attempts without a list limit", () => {
+  const result = cli("insights", "example.json", "--app", "Atlas");
+  expect(JSON.parse(result.stdout).cache).toEqual({
+    runs: 4,
+    storageHits: 1,
+    localHits: 1,
+    misses: 1,
+    skipped: 1,
+  });
+  expect(
+    cli("insights", "example.json", "--app", "Atlas", "--limit", "1").status,
+  ).toBe(1);
+});
