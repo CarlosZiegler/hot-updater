@@ -227,3 +227,27 @@ Distribution only accepts an internal group from the chosen app and a valid
 unexpired build of the configured version. Automatic groups require no
 assignment. The CLI never submits an app for App Store review or deletes
 pending uploads. After an interrupted operation, inspect Apple before retrying.
+
+### Scheduled Apple status
+
+Run `node src/apple-sync.ts` on the machine with the Apple CLI adapter.
+It verifies the configured app and follows the newest iOS upload or build,
+including version changes. With no arguments it only checks the projection.
+Pass `--publish` to update the project's existing dashboard feed in D1.
+This process only reads Apple data. It never submits builds or sends
+invitations. Keep these files private under `~/.config/hu-workspace-preview/`:
+
+- `apple.json` as described above.
+- `sync.json` with `app` (the configured app name), `project` (the host's
+  project ID) and `wrangler` (absolute path to the authenticated Wrangler CLI).
+- `release-db.json` with the Cloudflare account and just the dedicated
+  `RELEASE_DB` D1 binding. Apply the host's release migration first.
+
+Use a per-user scheduler with the same HOME and a PATH containing Node and
+asc. For example, on macOS run Node with the absolute path to this script
+and `--publish` via a LaunchAgent with RunAtLoad and StartInterval 900.
+Do not put credentials in the job. The Mac must be awake with the user
+logged in and both CLIs authenticated. A failed refresh leaves the previous
+successful summary and its check time visible. Inspect the job's last exit
+code and the dashboard timestamp. Only one publisher should target each
+project. Keep each organization's release database separate.
