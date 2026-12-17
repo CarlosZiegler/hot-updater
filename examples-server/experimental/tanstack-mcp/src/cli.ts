@@ -1,0 +1,105 @@
+import { readFileSync } from "node:fs";
+import { parseArgs } from "node:util";
+
+import { importSnapshot } from "./import.ts";
+import { validateMetadata } from "./metadata.ts";
+import {
+  comparison,
+  filters,
+  openSnapshot,
+  projectFilter,
+  scope,
+} from "./snapshot.ts";
+
+const usage = `Usage: pnpm snapshot <command> <snapshot.json> [options]
+
+  projects
+  metadata --app <name>
+  insights --app <name> [--platform ios|android] [--channel <name>]
+  fingerprints --app <name> --from <build-id> --to <build-id>
+  builds --app <name> [filters]
+  submissions --app <name> [filters]
+  bundles --app <name> [filters]
+
+Filters: --platform ios|android, --channel <name>, --limit 1..50
+App selection is exact and applies only to this command.
+
+Import: pnpm snapshot import --app <name> --as-of <UTC-time> <capture.json> ...
+Offline ASC validation: pnpm snapshot metadata-validate <metadata-directory>`;
+
+function run() {
+  const { values, positionals } = parseArgs({
+    options: {
+      "as-of": { type: "string" },
+      from: { type: "string" },
+      to: { type: "string" },
+      app: { type: "string" },
+      platform: { type: "string" },
+      channel: { type: "string" },
+      limit: { type: "string" },
+    },
+    allowPositionals: true,
+  });
+  const [command, file] = positionals;
+  if (command === "import" && file) {
+    const captures = positionals
+      .slice(1)
+      .map((path) => JSON.parse(readFileSync(path === "-" ? 0 : path, "utf8")));
+    return importSnapshot(values, captures);
+  }
+  if (positionals.length !== 2 || !file)
+    throw new Error("Expected a command and file");
+  if (command === "metadata-validate") {
+    if (Object.keys(values).length) throw new Error("Unexpected options");
+    try {
+      const report = validateMetadata(file);
+      if (!report.valid) process.exitCode = 1;
+      return report;
+    } catch {
+      console.error(
+        "Could not validate metadata. Check the directory, file format and ASC installation.",
+      );
+      process.exitCode = 1;
+      return;
+    }
+  }
+  const input: unknown = JSON.parse(readFileSync(file, "utf8"));
+  const snapshot = openSnapshot(input, values.app);
+  const args = {
+    ...values,
+    ...(values.limit === undefined ? {} : { limit: Number(values.limit) }),
+  };
+
+  switch (command) {
+    case "fingerprints":
+      return snapshot.compare(comparison.parse(args));
+    case "insights":
+      return snapshot.insights(scope.parse(args));
+    case "metadata":
+      return snapshot.metadata(projectFilter.parse(args));
+    case "projects":
+      if (Object.keys(args).length) throw new Error("Unexpected options");
+      return snapshot.listApps();
+    case "builds":
+      return snapshot.select("nativeBuilds", filters.parse(args));
+    case "submissions":
+      return snapshot.select("submissions", filters.parse(args));
+    case "bundles":
+      return snapshot.select("bundles", filters.parse(args));
+    default:
+      throw new Error("Unknown command");
+  }
+}
+
+if (process.argv.length === 2 || process.argv.includes("--help")) {
+  console.log(usage);
+} else {
+  try {
+    const result = run();
+    if (result !== undefined) console.log(JSON.stringify(result, null, 2));
+  } catch {
+    // Invalid flags and input records can include private data.
+    console.error("Check the command, project name and snapshot.\n" + usage);
+    process.exitCode = 1;
+  }
+}

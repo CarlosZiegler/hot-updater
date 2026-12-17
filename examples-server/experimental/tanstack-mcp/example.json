@@ -1,0 +1,73 @@
+{
+  "asOf": "2026-03-03T00:00:00Z",
+  "apps": [
+    {
+      "name": "Atlas",
+      "nativeBuilds": [
+        {
+          "id": "01900000-0000-7000-8000-00000000b001",
+          "platform": "ios",
+          "channel_id": "channel:YmV0YQ",
+          "created_at_ms": 1772323200000,
+          "native_app_version": "1.0.0",
+          "build_number": "18",
+          "fingerprint_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "artifact_kind": "ipa",
+          "submitted_to": "testflight",
+          "submitted_version": "1.0.0 (18)",
+          "submitted_at_ms": 1772326800000
+        },
+        {
+          "id": "01900000-0000-7000-8000-00000000b002",
+          "platform": "ios",
+          "channel_id": "channel:YmV0YQ",
+          "created_at_ms": 1772409600000,
+          "native_app_version": "1.0.1",
+          "build_number": "19",
+          "fingerprint_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "artifact_kind": "ipa",
+          "submitted_to": null
+        }
+      ],
+      "metadataValidation": {
+        "filesScanned": 2,
+        "errorCount": 0,
+        "warningCount": 0,
+        "valid": true
+      },
+      "buildRuns": [
+        {
+          "build": { "platform": "ios", "channel": "beta" },
+          "cache": { "hit": null, "uncacheable": null }
+        },
+        {
+          "build": { "platform": "ios", "channel": "beta" },
+          "cache": { "hit": "local", "uncacheable": null }
+        },
+        {
+          "build": { "platform": "ios", "channel": "beta" },
+          "cache": { "hit": "storage", "uncacheable": null }
+        },
+        {
+          "build": { "platform": "ios", "channel": "preview" },
+          "cache": { "hit": null, "uncacheable": "--no-cache" }
+        }
+      ],
+      "bundles": []
+    },
+    {
+      "name": "Compass",
+      "nativeBuilds": [],
+      "bundles": [
+        {
+          "id": "01900000-0000-7000-8000-00000000c001",
+          "platform": "android",
+          "channel_id": "channel:cHJvZHVjdGlvbg",
+          "created_at_ms": 1772409600000,
+          "enabled": true,
+          "rollout_cohort_count": 250
+        }
+      ]
+    }
+  ]
+}
