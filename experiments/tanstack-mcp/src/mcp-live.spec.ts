@@ -180,3 +180,89 @@ it("serves only scoped tools over stdio and rechecks authorization on each call"
     await client.close();
   }
 });
+
+it("lists accessible projects and forwards both slugs before applying the result limit", async () => {
+  const client = new Client({ name: "test", version: "0.1.0" });
+  const apps = [
+    {
+      name: "Atlas",
+      slug: "atlas",
+      organization: "studio",
+      organizationName: "Studio",
+    },
+    {
+      name: "Atlas",
+      slug: "atlas",
+      organization: "north",
+      organizationName: "North",
+    },
+  ];
+  const stub = join(home, "directory.mjs");
+  writeFileSync(
+    join(dir, "mcp-default.json"),
+    JSON.stringify({
+      origin,
+      token: "hu_mcp_" + "e".repeat(64),
+      expires: project.expires,
+    }),
+    { mode: 0o600 },
+  );
+  const response = {
+    ...data,
+    project: undefined,
+    apps,
+    scope: "global",
+    expires: project.expires,
+    builds: apps.map((app) => ({
+      ...data.builds[0],
+      organization: app.organization,
+      project: app.slug,
+    })),
+    activity: [],
+  };
+  writeFileSync(
+    stub,
+    [
+      "globalThis.fetch=async(_,options)=>{",
+      "const data=" + JSON.stringify(response) + ";",
+      "const body=JSON.parse(options.body);",
+      'if(body.action!=="read")throw Error("unexpected command");',
+      'if(body.organization==="north"&&body.project==="atlas"){data.apps.shift();data.builds.shift()}',
+      "return Response.json(data)};",
+    ].join("\n"),
+  );
+  try {
+    await client.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: ["--import", stub, "src/hu.ts", "mcp", "serve"],
+        env: { HOME: home },
+      }),
+    );
+    const list = await client.callTool({ name: "list_apps", arguments: {} });
+    expect(list.structuredContent).toMatchObject({ apps });
+    const narrowed = await client.callTool({
+      name: "list_native_builds",
+      arguments: { organization: "north", project: "atlas", limit: 1 },
+    });
+    expect(narrowed.structuredContent).toMatchObject({
+      scope: "global",
+      builds: [{ organization: "north", project: "atlas" }],
+    });
+    expect(JSON.stringify(narrowed)).not.toContain("hidden");
+    expect(
+      (
+        await client.callTool({
+          name: "get_insights",
+          arguments: { project: "atlas" },
+        })
+      ).isError,
+    ).toBe(true);
+    expect(
+      (await client.callTool({ name: "get_insights", arguments: {} }))
+        .structuredContent,
+    ).toMatchObject({ builds: 2 });
+  } finally {
+    await client.close();
+  }
+});

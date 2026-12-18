@@ -2,7 +2,7 @@
 
 This standalone experiment uses [TanStack AI's stdio server](https://tanstack.com/ai/latest/docs/mcp/server-stdio). It has two explicit modes.
 
-- [Live project](hu.md#connect-an-mcp-client) uses `hu mcp login` and `hu mcp serve` to read one approved project from a managed console. Each call checks the grant. An MCP client never gets the token.
+- [Live connection](hu.md#connect-an-mcp-client) uses `hu mcp login` and `hu mcp serve` to read an approved project, organization or all accessible organizations on a managed console. Each call checks the grant. An MCP client never gets the token.
 - Offline snapshot uses `node src/index.ts /absolute/path/to/snapshot.json`. The host chooses the file at startup. This mode needs no account and never contacts the console.
 
 Neither mode gives tools access to a shell, a file picker, app store credentials or deployment commands.

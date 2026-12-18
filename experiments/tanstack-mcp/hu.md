@@ -11,12 +11,18 @@ hu() { node "$HOME/.local/share/hu-workspace-preview/src/hu.ts" "$@"; }
 ## Connect an MCP client
 
 The live bridge uses a separate login from the workspace CLI. Use a managed
-console with the MCP endpoint and database migration `0011_mcp`. Run
+console with the MCP endpoint and migrations through `0012_mcp_scopes`. Run
 `hu mcp login` in a trusted terminal. Open the printed HTTPS address,
-sign in and complete two-factor verification if enabled. Choose one project,
+sign in and complete two-factor verification if enabled. Choose a scope,
 paste your terminal code within three minutes and review the access request.
 Approve only a code from a login you started. Check the project with
 `hu mcp status`.
+
+Project is the default for new logins. Existing grants remain unchanged.
+Organization includes every project you can access in the selected organization.
+Global includes all organizations you can access on this host. Both scopes
+follow your current permissions, including new access during the connection.
+The browser requires confirmation before granting any of these scopes.
 
 Configure the client to start the local stdio process. Use an executable
 path if `hu` is a shell function or is missing from the client's PATH.
@@ -43,11 +49,15 @@ Restart the client after logging in again. A running process stays bound
 to its original connection.
 
 The live tools are `list_apps`, `list_native_builds`, `list_activity`,
-`list_submissions` and `get_insights`. They read the approved project,
-its latest 100 recorded builds and its latest 100 operations. Submissions
+`list_submissions` and `get_insights`. Call `list_apps` to see accessible projects.
+Directory queries can supply the `organization` slug alone or together with
+a `project` slug, for example `{"organization":"studio","project":"atlas"}`.
+Omit both to query the entire approved scope. Rows identify both slugs so
+projects with the same name stay distinct. Filters apply before selecting
+the latest 100 builds and latest 100 operations across the selected scope. Submissions
 come from recorded submit commands. Check the store for approval status.
 Variables, credentials and membership details stay out of these results.
-If the connection expires or access changes, the client receives an error.
+The client receives an error if the grant expires or no accessible project matches.
 To use the separate snapshot tools, follow the [offline setup](README.md#run-locally).
 
 ## Pair and choose a project

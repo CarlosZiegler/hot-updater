@@ -21,90 +21,137 @@ type Host = {
 };
 
 const token = z.string().regex(/^hu_mcp_[a-f0-9]{64}$/);
-const approved = z.object({ project: z.string(), expires: z.number() });
+const approved = z.union([
+  z.object({ project: z.string(), expires: z.number() }),
+  z.object({
+    scope: z.literal("organization"),
+    organization: z.string(),
+    expires: z.number(),
+  }),
+  z.object({ scope: z.literal("global"), expires: z.number() }),
+]);
 const stored = z.strictObject({
   origin: z.string(),
   token,
   expires: z.number(),
 });
-const projection = z.object({
-  asOf: z.iso.datetime(),
-  project: z.object({
-    name: z.string(),
-    slug: z.string(),
-    expires: z.number(),
-  }),
-  builds: z
-    .array(
-      z.object({
-        version: z.string(),
-        platform: z.string(),
-        channel: z.string(),
-        source: z.string(),
-        created: z.number(),
-        cache: z.string().nullable(),
-      }),
-    )
-    .max(100),
-  activity: z
-    .array(
-      z.object({ action: z.string(), state: z.string(), created: z.number() }),
-    )
-    .max(100),
+const build = z.object({
+  version: z.string(),
+  platform: z.string(),
+  channel: z.string(),
+  source: z.string(),
+  created: z.number(),
+  cache: z.string().nullable(),
 });
+const event = z.object({
+  action: z.string(),
+  state: z.string(),
+  created: z.number(),
+});
+const labels = { organization: z.string(), project: z.string() };
+const projection = z.union([
+  z.object({
+    asOf: z.iso.datetime(),
+    project: z.object({
+      name: z.string(),
+      slug: z.string(),
+      expires: z.number(),
+    }),
+    builds: z.array(build).max(100),
+    activity: z.array(event).max(100),
+  }),
+  z.object({
+    asOf: z.iso.datetime(),
+    scope: z.enum(["organization", "global"]),
+    expires: z.number(),
+    apps: z.array(
+      z.object({
+        name: z.string(),
+        slug: z.string(),
+        organization: z.string(),
+        organizationName: z.string(),
+      }),
+    ),
+    builds: z.array(build.extend(labels)).max(100),
+    activity: z.array(event.extend(labels)).max(100),
+  }),
+]);
 type Projection = z.infer<typeof projection>;
-
 const metadata = { annotations: { readOnlyHint: true, openWorldHint: false } };
-const filters = z.strictObject({
+const scope = z.strictObject({
+  organization: z
+    .string()
+    .min(1)
+    .max(128)
+    .optional()
+    .describe("Organization slug from list_apps."),
+  project: z
+    .string()
+    .min(1)
+    .max(128)
+    .optional()
+    .describe("Project slug from list_apps. Also specify its organization."),
+});
+type Filter = z.infer<typeof scope>;
+const filters = scope.extend({
   limit: z.number().int().min(1).max(100).default(10),
 });
-
-export function createLiveServer(load: () => Promise<Projection>) {
+function context(data: Projection) {
+  return "project" in data
+    ? { asOf: data.asOf, project: data.project }
+    : { asOf: data.asOf, scope: data.scope, apps: data.apps };
+}
+export function createLiveServer(
+  load: (filter?: Filter) => Promise<Projection>,
+) {
   return createMCPServer({
     name: "hot-updater-project",
-    version: "0.1.0",
+    version: "0.2.0",
     tools: [
       toolDefinition({
         name: "list_apps",
-        description: "Show the only project authorized for this connection.",
+        description:
+          "List all projects visible to this connection. Use the organization and project slugs together to narrow a directory query.",
         inputSchema: z.strictObject({}),
         metadata,
       }).server(async () => {
-        const { asOf, project } = await load();
-        return { asOf, apps: [project] };
+        const data = await load();
+        return {
+          asOf: data.asOf,
+          apps: "project" in data ? [data.project] : data.apps,
+        };
       }),
       toolDefinition({
         name: "list_native_builds",
         description:
-          "List the project's latest recorded builds. Source window is the most recent 100 builds.",
+          "List the latest recorded builds across the selected scope, up to 100. Omit filters for single-project connections.",
         inputSchema: filters,
         metadata,
-      }).server(async ({ limit }) => {
-        const { asOf, project, builds } = await load();
-        return { asOf, project, builds: builds.slice(0, limit) };
+      }).server(async ({ limit, ...filter }) => {
+        const data = await load(filter);
+        return { ...context(data), builds: data.builds.slice(0, limit) };
       }),
       toolDefinition({
         name: "list_activity",
         description:
-          "Read recent operation outcomes. Completion of a local command does not indicate store approval.",
+          "Read recent operation outcomes across the selected scope. Completion of a local command does not indicate store approval.",
         inputSchema: filters,
         metadata,
-      }).server(async ({ limit }) => {
-        const { asOf, project, activity } = await load();
-        return { asOf, project, activity: activity.slice(0, limit) };
+      }).server(async ({ limit, ...filter }) => {
+        const data = await load(filter);
+        return { ...context(data), activity: data.activity.slice(0, limit) };
       }),
       toolDefinition({
         name: "list_submissions",
         description:
-          "Find recorded submit operations among the last 100 operations. This does not contact app stores.",
+          "Find recorded submit operations among the latest 100 selected operations. This does not contact app stores.",
         inputSchema: filters,
         metadata,
-      }).server(async ({ limit }) => {
-        const { asOf, project, activity } = await load();
+      }).server(async ({ limit, ...filter }) => {
+        const data = await load(filter);
         return {
-          asOf,
-          project,
-          submissions: activity
+          ...context(data),
+          submissions: data.activity
             .filter((row) => row.action === "submit")
             .slice(0, limit),
         };
@@ -112,14 +159,14 @@ export function createLiveServer(load: () => Promise<Projection>) {
       toolDefinition({
         name: "get_insights",
         description:
-          "Count builds, platforms and failed operations in the last 100 recorded builds and 100 operations.",
-        inputSchema: z.strictObject({}),
+          "Count platforms and failed operations in the last 100 builds and 100 operations across the selected scope. Narrow with both slugs to inspect one project.",
+        inputSchema: scope,
         metadata,
-      }).server(async () => {
-        const { asOf, project, builds, activity } = await load();
+      }).server(async (filter) => {
+        const data = await load(filter);
+        const { builds, activity } = data;
         return {
-          asOf,
-          project,
+          ...context(data),
           builds: builds.length,
           ios: builds.filter((b) => b.platform.toLowerCase() === "ios").length,
           android: builds.filter((b) => b.platform.toLowerCase() === "android")
@@ -148,7 +195,12 @@ export async function runMcp(
   )
     throw new McpError("Usage: hu mcp login|status|serve|logout [profile]");
   const file = join(dir, "mcp-" + profile + ".json");
-  async function send(proof: string, action: string, issued?: number) {
+  async function send(
+    proof: string,
+    action: string,
+    issued?: number,
+    filter?: Filter,
+  ) {
     const response = await host.fetch(origin + "/api/auth/mcp", {
       method: "POST",
       redirect: "error",
@@ -157,7 +209,12 @@ export async function runMcp(
         "content-type": "application/json",
         authorization: "Bearer " + proof,
       },
-      body: JSON.stringify({ action, issued }),
+      body: JSON.stringify({
+        action,
+        issued,
+        organization: filter?.organization,
+        project: filter?.project,
+      }),
     });
     if (!response.ok) {
       if (action === "exchange" && response.status === 403) return null;
@@ -201,7 +258,7 @@ export async function runMcp(
     host.print(
       "Open " +
         origin +
-        "/projects?settings=mcp\nSelect one project and enter this code within three minutes. Do not share it.\n" +
+        "/projects?settings=mcp\nChoose Project, Organization or Global and enter this code within three minutes. Do not share it.\n" +
         code,
     );
     while (host.now() < issued + 180000) {
@@ -234,17 +291,24 @@ export async function runMcp(
   }
   // Pin this process to its original token. Replacing a profile cannot
   // silently move an already-running assistant to another project.
-  async function load() {
+  async function load(filter?: Filter) {
+    if (filter?.project && !filter.organization)
+      throw new McpError("Select an organization and project using list_apps.");
     if (session.expires <= host.now()) throw new McpError(loginMessage);
     try {
-      return projection.parse(await send(session.token, "read"));
+      return projection.parse(
+        await send(session.token, "read", undefined, filter),
+      );
     } catch {
       throw new McpError(
-        "This project connection is unavailable. Check access and reconnect.",
+        "This connection or project is unavailable. Check access and reconnect.",
       );
     }
   }
-  const { project } = await load();
-  if (command === "status") return project;
+  const data = await load();
+  if (command === "status")
+    return "project" in data
+      ? data.project
+      : { scope: data.scope, expires: data.expires, apps: data.apps };
   serveMCPStdio(createLiveServer(load));
 }
