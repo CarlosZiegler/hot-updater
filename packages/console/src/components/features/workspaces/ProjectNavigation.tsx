@@ -18,8 +18,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 
-import { ConsoleFooter } from "@/components/AppSidebar";
-import { HotUpdaterLogo } from "@/components/HotUpdaterLogo";
+import { ConsoleBrand, ConsoleFooter } from "@/components/AppSidebar";
 import { Button } from "@/components/ui/button";
 import {
   Combobox,
@@ -145,11 +144,8 @@ export function ProjectNavigation({
   }
   return (
     <Sidebar collapsible="icon">
-      <SidebarHeader className="h-12 flex-row items-center gap-2 px-4 group-data-[collapsible=icon]:justify-center">
-        <HotUpdaterLogo className="size-6 shrink-0" />
-        <span className="text-sm font-semibold tracking-tight group-data-[collapsible=icon]:hidden">
-          Hot Updater
-        </span>
+      <SidebarHeader className="py-0">
+        <ConsoleBrand />
       </SidebarHeader>
       <SidebarContent>
         <SidebarGroup className="gap-2">

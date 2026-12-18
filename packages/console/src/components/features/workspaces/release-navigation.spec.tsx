@@ -125,11 +125,15 @@ it("returns to the same account, app and section after admin navigation and relo
   const router = mount(
     "/projects?account=studio&app=atlas&tab=push&invite=private",
   );
-  fireEvent.click(await screen.findByRole("link", { name: /Release center/ }));
+  const entryLink = await screen.findByRole("link", { name: /Release center/ });
+  expect(screen.getByLabelText("Hot Updater").tagName).toBe("svg");
+  fireEvent.click(entryLink);
   for (const [name, path] of pages) {
     const item = await screen.findByRole("link", { name });
     if (name !== "Overview") fireEvent.click(item);
     await waitFor(() => expect(router.state.location.pathname).toBe(path));
+    expect(screen.getByLabelText("Hot Updater").tagName).toBe("svg");
+    expect(screen.getByText("Hot Updater")).toBeTruthy();
     expect(router.state.location.search).toEqual({
       fromWorkspace: "studio/atlas/push",
     });

@@ -48,6 +48,17 @@ type NavigationItem = {
   readonly link: ReactElement;
 };
 
+export function ConsoleBrand() {
+  return (
+    <div className="flex h-12 shrink-0 items-center gap-2 px-2 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0">
+      <HotUpdaterLogo className="size-6 shrink-0" />
+      <span className="text-sm font-semibold tracking-tight group-data-[collapsible=icon]:hidden">
+        Hot Updater
+      </span>
+    </div>
+  );
+}
+
 export function AppSidebar({
   canSignOut = false,
   workspace,
@@ -138,10 +149,9 @@ export function AppSidebar({
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader
-        className={
-          managed ? "h-16 justify-center border-b" : "h-12 justify-center"
-        }
+        className={managed ? "gap-0 border-b pt-0" : "h-12 justify-center"}
       >
+        {managed && <ConsoleBrand />}
         {managed ? (
           <SidebarMenu>
             <SidebarMenuItem>
