@@ -7,7 +7,7 @@ import { AppleReleaseStatus } from "./AppleReleaseStatus";
 
 const release: AppleRelease = {
   version: "1.0",
-  checkedAt: Date.UTC(2026, 1, 1),
+  checkedAt: Date.now(),
   delivery: "empty",
   selection: "none",
   activeInternalBuild: "1",
@@ -39,4 +39,15 @@ it("distinguishes a processed build from internal availability", () => {
 it("names the app above a shared build registry", () => {
   render(<AppleReleaseStatus release={{ ...release, app: "Demo" }} />);
   expect(screen.getByText("Demo · iOS 1.0")).toBeTruthy();
+});
+
+it("keeps the previous facts but withholds advice on an outdated snapshot", () => {
+  render(
+    <AppleReleaseStatus
+      release={{ ...release, checkedAt: Date.now() - 31 * 60000 }}
+    />,
+  );
+  expect(screen.getByRole("alert").textContent).toContain("30 minutes");
+  expect(screen.queryByText(/no files/)).toBeNull();
+  expect(screen.getByText("Build 1")).toBeTruthy();
 });

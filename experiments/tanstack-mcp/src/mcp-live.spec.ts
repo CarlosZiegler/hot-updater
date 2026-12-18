@@ -37,7 +37,28 @@ const data = {
   ],
   activity: [
     { action: "submit", state: "failed", created: 2, user: "hidden" },
-    { action: "build", state: "completed", created: 1 },
+    {
+      action: "build-submit",
+      state: "completed",
+      created: 1,
+      durationSeconds: 42,
+      cacheHits: 2,
+      cacheTasks: 3,
+    },
+  ],
+  apple: [
+    {
+      organization: "demo",
+      project: "atlas",
+      version: "1.2",
+      build: "2",
+      checkedAt: 1,
+      activeInternalBuild: "1",
+      delivery: "processing",
+      selection: "none",
+      storeState: null,
+      unknown: "hidden",
+    },
   ],
   secrets: ["hidden"],
 };
@@ -165,13 +186,18 @@ it("serves only scoped tools over stdio and rechecks authorization on each call"
     expect(JSON.stringify(builds)).not.toContain("hidden");
     const submissions = await call("list_submissions");
     expect(submissions.structuredContent).toMatchObject({
-      submissions: [{ action: "submit" }],
+      submissions: [{ action: "submit" }, { action: "build-submit" }],
+      apple: [{ activeInternalBuild: "1", build: "2", stale: true }],
     });
     expect(JSON.stringify(submissions)).not.toContain("hidden");
     expect((await call("get_insights")).structuredContent).toMatchObject({
       builds: 1,
       failed: 1,
       operations: 2,
+      ciSeconds: 42,
+      cacheHits: 2,
+      cacheTasks: 3,
+      staleAppleReports: 1,
     });
     const denied = await call("list_apps");
     expect(denied.isError).toBe(true);

@@ -46,12 +46,30 @@ const build = z.object({
 const event = z.object({
   action: z.string(),
   state: z.string(),
+  durationSeconds: z.int().nonnegative().optional(),
+  cacheHits: z.int().nonnegative().nullish(),
+  cacheTasks: z.int().nonnegative().nullish(),
   created: z.number(),
 });
 const labels = { organization: z.string(), project: z.string() };
+const reports = z
+  .array(
+    z.object({
+      ...labels,
+      checkedAt: z.int().positive(),
+      version: z.string(),
+      build: z.string(),
+      activeInternalBuild: z.string().nullable(),
+      delivery: z.string(),
+      storeState: z.string().nullable(),
+      selection: z.string(),
+    }),
+  )
+  .optional();
 const projection = z.union([
   z.object({
     asOf: z.iso.datetime(),
+    apple: reports,
     project: z.object({
       name: z.string(),
       slug: z.string(),
@@ -62,6 +80,7 @@ const projection = z.union([
   }),
   z.object({
     asOf: z.iso.datetime(),
+    apple: reports,
     scope: z.enum(["organization", "global"]),
     expires: z.number(),
     apps: z.array(
@@ -144,22 +163,30 @@ export function createLiveServer(
       toolDefinition({
         name: "list_submissions",
         description:
-          "Find recorded submit operations among the latest 100 selected operations. This does not contact app stores.",
+          "Read the latest Apple and TestFlight snapshot per project, separately from CLI submission attempts. Empty attempts do not imply no upload. Check freshness before reporting availability.",
         inputSchema: filters,
         metadata,
       }).server(async ({ limit, ...filter }) => {
         const data = await load(filter);
         return {
           ...context(data),
+          apple:
+            data.apple?.slice(0, limit).map((row) => ({
+              ...row,
+              stale: Date.now() - row.checkedAt > 30 * 60_000,
+            })) ?? [],
+          appleReports: data.apple?.length ?? 0,
           submissions: data.activity
-            .filter((row) => row.action === "submit")
+            .filter(
+              (row) => row.action === "submit" || row.action === "build-submit",
+            )
             .slice(0, limit),
         };
       }),
       toolDefinition({
         name: "get_insights",
         description:
-          "Count platforms and failed operations in the last 100 builds and 100 operations across the selected scope. Narrow with both slugs to inspect one project.",
+          "Count platforms, CI duration, observed cache usage and failed operations in the last 100 builds and 100 operations across the selected scope. Narrow with both slugs to inspect one project.",
         inputSchema: scope,
         metadata,
       }).server(async (filter) => {
@@ -172,6 +199,21 @@ export function createLiveServer(
           android: builds.filter((b) => b.platform.toLowerCase() === "android")
             .length,
           operations: activity.length,
+          ciRuns: activity.filter((row) => row.durationSeconds != null).length,
+          ciSeconds: activity.reduce(
+            (n, row) => n + (row.durationSeconds ?? 0),
+            0,
+          ),
+          cacheReports: activity.filter((row) => row.cacheTasks != null).length,
+          cacheHits: activity.reduce((n, row) => n + (row.cacheHits ?? 0), 0),
+          cacheTasks: activity.reduce((n, row) => n + (row.cacheTasks ?? 0), 0),
+          buildsReportingCache: builds.filter((row) => row.cache != null)
+            .length,
+          appleReports: data.apple?.length ?? 0,
+          staleAppleReports:
+            data.apple?.filter(
+              (row) => Date.now() - row.checkedAt > 30 * 60_000,
+            ).length ?? 0,
           failed: activity.filter((o) => o.state === "failed").length,
         };
       }),

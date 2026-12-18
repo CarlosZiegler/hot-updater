@@ -7,6 +7,7 @@ import {
   Store,
 } from "lucide-react";
 
+import { Alert, AlertTitle } from "@/components/ui/alert";
 import type { AppleRelease } from "@/lib/apple-release";
 
 const deliveryLabels = {
@@ -68,7 +69,8 @@ export function AppleReleaseStatus({ release }: { release: AppleRelease }) {
     selection,
   } = release;
   const date = new Date(checkedAt).toISOString();
-  const advice = nextStep(release);
+  const stale = Date.now() - checkedAt > 30 * 60_000;
+  const advice = stale ? null : nextStep(release);
   const items = [
     {
       label: "Apple upload",
@@ -124,6 +126,15 @@ export function AppleReleaseStatus({ release }: { release: AppleRelease }) {
           Apple data · {date.slice(0, 10)} {date.slice(11, 16)} UTC
         </time>
       </div>
+      {stale && (
+        <Alert className="rounded-none border-x-0 border-t-0 bg-muted/40 px-4 py-3 sm:px-6">
+          <CircleAlert className="text-warning" />
+          <AlertTitle>
+            Last checked over 30 minutes ago. Verify the current status in App
+            Store Connect.
+          </AlertTitle>
+        </Alert>
+      )}
       <dl className="grid divide-y sm:grid-cols-3 sm:divide-x sm:divide-y-0">
         {items.map(({ label, icon: Icon, value, detail, tone }) => {
           const State =

@@ -34,7 +34,14 @@ type App = { id: string; role: string; name: string };
 type Entry = { name: string; environment: string; kind: string };
 type Summary = {
   builds: Build[];
-  activity: { action: string; state: string; created: number }[];
+  activity: {
+    action: string;
+    state: string;
+    created: number;
+    durationSeconds?: number | null;
+    cacheHits?: number | null;
+    cacheTasks?: number | null;
+  }[];
   apple: AppleRelease | null;
   values: Entry[];
   events: { type: string; state: string; received: number }[];
@@ -391,12 +398,13 @@ function ProjectDetails({ app, view }: { app: App; view: string }) {
             CLI results describe local commands. Store processing is tracked
             separately.
           </p>
+          {info.apple && <AppleReleaseStatus release={info.apple} />}
           {!info.activity.length && !info.events.length && (
-            <p>No activity recorded.</p>
+            <p>No commands or workflow runs recorded.</p>
           )}
           {[
             ...info.activity,
-            ...info.events.map((e) => ({
+            ...info.events.map<Summary["activity"][number]>((e) => ({
               action: e.type,
               state: e.state,
               created: e.received,
@@ -405,8 +413,19 @@ function ProjectDetails({ app, view }: { app: App; view: string }) {
             .sort((a, b) => b.created - a.created)
             .map((e, i) => (
               <div key={i} className="flex flex-wrap gap-3 border-b pb-2">
-                <span className="font-medium">{e.action}</span>
+                <span className="font-medium">
+                  {e.action === "build-submit" ? "Build and submit" : e.action}
+                </span>
                 <Badge variant="muted">{e.state}</Badge>
+                {"durationSeconds" in e && e.durationSeconds != null && (
+                  <span className="text-muted-foreground tabular-nums">
+                    {Math.floor(e.durationSeconds / 60)}m{" "}
+                    {e.durationSeconds % 60}s
+                    {e.cacheTasks != null &&
+                      e.cacheHits != null &&
+                      " · " + e.cacheHits + "/" + e.cacheTasks + " cache hits"}
+                  </span>
+                )}
                 <time className="ml-auto text-muted-foreground">
                   {date(e.created)}
                 </time>
