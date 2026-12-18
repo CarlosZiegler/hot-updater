@@ -410,7 +410,7 @@ it("keeps the active tool on project switch and discards the previous draft", as
     "push",
   );
   expect(screen.queryByDisplayValue("private draft")).toBeNull();
-  expect(screen.queryByRole("link", { name: "Shared backend" })).toBeNull();
+  expect(screen.queryByRole("link", { name: /Release center/ })).toBeNull();
 });
 
 it("resets the project on account switch even with identical project slugs", async () => {

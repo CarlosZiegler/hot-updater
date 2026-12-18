@@ -19,6 +19,7 @@ import { getSchemaMigrationRpc } from "@/lib/schema-migration-rpc";
 vi.mock("react-grab", () => ({}));
 
 vi.mock("@tanstack/react-router", () => ({
+  retainSearchParams: () => () => ({}),
   createRootRouteWithContext: () => (options: unknown) => ({
     options,
     useLoaderData: () => ({

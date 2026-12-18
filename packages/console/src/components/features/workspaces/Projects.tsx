@@ -29,12 +29,9 @@ import {
   roles,
 } from "./apps";
 import { ProjectAccess } from "./ProjectAccess";
-import {
-  ProjectNavigation,
-  projectSection,
-  type Section,
-} from "./ProjectNavigation";
+import { ProjectNavigation, projectSection } from "./ProjectNavigation";
 import { CliPairing } from "./ProjectOperations";
+import { sectionLabels, type Section } from "./release-navigation";
 import { CopyField, Panel, WorkspaceSkeleton } from "./WorkspaceUI";
 
 export type ProjectSearch = {
@@ -350,7 +347,7 @@ export function Projects({
               </span>
               <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
               <h1 className="shrink-0 font-semibold">
-                {section?.label ?? "All projects"}
+                {section ? sectionLabels[section.id] : "All projects"}
               </h1>
             </>
           )}

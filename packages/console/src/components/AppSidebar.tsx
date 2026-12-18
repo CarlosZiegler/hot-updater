@@ -1,7 +1,8 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
   LayoutDashboard,
-  FolderKanban,
+  ArrowLeft,
+  Rocket,
   LogOut,
   HardDrive,
   Moon,
@@ -15,6 +16,10 @@ import { toast } from "sonner";
 import { useFeatureUi } from "@/components/features/FeatureSlots";
 import { isIosBrowser } from "@/components/features/native-builds/IosInstall";
 import { ProjectSwitcher } from "@/components/features/workspaces/ProjectSwitcher";
+import {
+  projectDestination,
+  sectionLabels,
+} from "@/components/features/workspaces/release-navigation";
 import { HotUpdaterLogo } from "@/components/HotUpdaterLogo";
 import { useTheme } from "@/components/ThemeProvider";
 import {
@@ -37,6 +42,7 @@ import type { ConsoleWorkspace } from "../index";
 
 type NavigationItem = {
   readonly label: string;
+  readonly group: "Releases" | "Monitoring" | "Settings";
   readonly icon: ReactNode;
   readonly active: boolean;
   readonly link: ReactElement;
@@ -58,18 +64,20 @@ export function AppSidebar({
   const navigation: readonly NavigationItem[] = [
     {
       label: "Overview",
+      group: "Releases",
       icon: <LayoutDashboard />,
       active: currentPath === "/overview",
       link: <Link to="/overview" onClick={closeMobileSidebar} />,
     },
     {
       label: "Bundles",
+      group: "Releases",
       icon: <Package />,
       active: currentPath === "/",
       link: (
         <Link
           to="/"
-          hash={workspace?.managedApps ? "shared" : undefined}
+          hash={workspace?.managedApps ? "bundles" : undefined}
           onClick={closeMobileSidebar}
           search={{
             afterReleaseId: undefined,
@@ -86,6 +94,7 @@ export function AppSidebar({
     },
     {
       label: "Native builds",
+      group: "Releases",
       icon: <HardDrive />,
       // A build's page keeps its list's item active.
       active:
@@ -96,93 +105,146 @@ export function AppSidebar({
       ),
     },
     // Each feature that is on adds its item, as the feature registry lists it.
-    ...featureUi.flatMap(({ features, label, navigation }) =>
-      navigation === undefined
-        ? []
-        : [
-            {
-              label,
-              icon: navigation.icon,
-              active: navigation.paths.includes(currentPath),
-              link: navigation.link({ features, onClick: closeMobileSidebar }),
-            },
-          ],
+    ...featureUi.flatMap<NavigationItem>(
+      ({ feature, features, label, navigation }) =>
+        navigation === undefined
+          ? []
+          : [
+              {
+                label,
+                group: feature === "insights" ? "Monitoring" : "Settings",
+                icon: navigation.icon,
+                active: navigation.paths.includes(currentPath),
+                link: navigation.link({
+                  features,
+                  onClick: closeMobileSidebar,
+                }),
+              },
+            ],
     ),
   ];
 
+  const managed = !!workspace?.managedApps;
+  const destination = projectDestination(
+    routerState.location.search?.fromWorkspace,
+  );
+  const title = destination.app ? "Back to project" : "Back to projects";
+  const detail = destination.app
+    ? destination.app + " · " + sectionLabels[destination.tab ?? "builds"]
+    : undefined;
+  const groups = managed
+    ? ["Releases", "Monitoring", "Settings"]
+    : ["Navigation"];
   return (
     <Sidebar collapsible="icon">
-      <SidebarHeader className="h-12 justify-center">
-        <Link
-          to="/"
-          hash={workspace?.managedApps ? "shared" : undefined}
-          onClick={closeMobileSidebar}
-          search={{
-            afterReleaseId: undefined,
-            beforeReleaseId: undefined,
-            channelId: undefined,
-            enabled: undefined,
-            releaseId: undefined,
-            platform: undefined,
-            artifactId: undefined,
-            scopeKey: undefined,
-          }}
-          className="flex items-center gap-3 p-1 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-2 max-md:min-h-11"
-        >
-          <HotUpdaterLogo className="h-7 w-7 shrink-0" />
-          <div className="flex flex-col gap-0 group-data-[collapsible=icon]:hidden">
-            <span className="text-sm font-semibold tracking-tight text-sidebar-foreground leading-tight">
-              Hot Updater
-            </span>
-            <span className="text-[10px] text-sidebar-foreground/60 leading-tight">
-              Console
-            </span>
-          </div>
-        </Link>
+      <SidebarHeader
+        className={
+          managed ? "h-16 justify-center border-b" : "h-12 justify-center"
+        }
+      >
+        {managed ? (
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                size="lg"
+                className="gap-2.5 text-sm"
+                tooltip={detail ? title + " · " + detail : title}
+                render={
+                  <Link
+                    to="/projects"
+                    search={{ ...destination, fromWorkspace: undefined }}
+                    onClick={closeMobileSidebar}
+                  />
+                }
+              >
+                <ArrowLeft aria-hidden />
+                <span className="grid min-w-0 gap-0.5 text-left leading-tight group-data-[collapsible=icon]:hidden">
+                  <span className="font-medium">{title}</span>
+                  {detail && (
+                    <span className="truncate text-xs text-muted-foreground">
+                      {detail}
+                    </span>
+                  )}
+                </span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        ) : (
+          <Link
+            to="/"
+            onClick={closeMobileSidebar}
+            search={{
+              afterReleaseId: undefined,
+              beforeReleaseId: undefined,
+              channelId: undefined,
+              enabled: undefined,
+              releaseId: undefined,
+              platform: undefined,
+              artifactId: undefined,
+              scopeKey: undefined,
+            }}
+            className="flex items-center gap-3 p-1 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-2 max-md:min-h-11"
+          >
+            <HotUpdaterLogo className="h-7 w-7 shrink-0" />
+            <div className="flex flex-col gap-0 group-data-[collapsible=icon]:hidden">
+              <span className="text-sm font-semibold tracking-tight text-sidebar-foreground leading-tight">
+                Hot Updater
+              </span>
+              <span className="text-[10px] text-sidebar-foreground/60 leading-tight">
+                Console
+              </span>
+            </div>
+          </Link>
+        )}
       </SidebarHeader>
 
       <SidebarContent>
-        {workspace?.managedApps ? (
-          <SidebarGroup>
-            <SidebarMenu>
-              <SidebarMenuItem>
-                <SidebarMenuButton
-                  isActive={currentPath === "/projects"}
-                  render={<Link to="/projects" onClick={closeMobileSidebar} />}
-                  tooltip="Project workspace"
-                >
-                  <FolderKanban />
-                  <span>Project workspace</span>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            </SidebarMenu>
-          </SidebarGroup>
+        {managed ? (
+          <div className="flex items-center gap-2.5 px-4 pt-4 pb-1 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0">
+            <Rocket className="size-4 shrink-0 text-primary" aria-hidden />
+            <div className="grid gap-0.5 group-data-[collapsible=icon]:hidden">
+              <span className="text-sm font-semibold">Release center</span>
+              <span className="text-xs text-muted-foreground">
+                All projects · Admin only
+              </span>
+            </div>
+          </div>
         ) : workspace ? (
           <ProjectSwitcher workspace={workspace} />
         ) : null}
-        <SidebarGroup>
-          <SidebarGroupLabel>
-            {workspace?.managedApps
-              ? "Shared backend · admins only"
-              : "Navigation"}
-          </SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {navigation.map((item) => (
-                <SidebarMenuItem key={item.label}>
-                  <SidebarMenuButton
-                    isActive={item.active}
-                    render={item.link}
-                    tooltip={item.label}
-                  >
-                    {item.icon}
-                    <span>{item.label}</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
+        {groups.map((group) => {
+          const items = managed
+            ? navigation.filter((item) => item.group === group)
+            : navigation;
+          if (!items.length) return null;
+          return (
+            <SidebarGroup key={group}>
+              <SidebarGroupLabel>{group}</SidebarGroupLabel>
+              <SidebarGroupContent>
+                <SidebarMenu>
+                  {items.map((item) => (
+                    <SidebarMenuItem key={item.label}>
+                      <SidebarMenuButton
+                        className={
+                          managed
+                            ? "min-h-9 text-sm max-md:min-h-11 data-active:[&_svg]:text-primary"
+                            : undefined
+                        }
+                        aria-current={item.active ? "page" : undefined}
+                        isActive={item.active}
+                        render={item.link}
+                        tooltip={item.label}
+                      >
+                        {item.icon}
+                        <span>{item.label}</span>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  ))}
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+          );
+        })}
         {workspace?.canManageMembers && !workspace.managedApps ? (
           <SidebarGroup>
             <SidebarGroupLabel>Organization</SidebarGroupLabel>

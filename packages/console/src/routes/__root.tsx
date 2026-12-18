@@ -11,6 +11,7 @@ import { useEffect, useState } from "react";
 
 import { AppSidebar } from "@/components/AppSidebar";
 import { ConsoleAccessPage } from "@/components/ConsoleAccessPage";
+import { releaseSearch } from "@/components/features/workspaces/release-search";
 import { NotFoundPage } from "@/components/NotFoundPage";
 import { SchemaMigrationRequired } from "@/components/SchemaMigrationRequired";
 import { ThemeProvider } from "@/components/ThemeProvider";
@@ -39,6 +40,7 @@ type LocalDevtools = {
 export const Route = createRootRouteWithContext<{
   readonly queryClient: QueryClient;
 }>()({
+  ...releaseSearch,
   head: () => ({
     meta: [
       {

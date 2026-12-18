@@ -10,6 +10,7 @@ vi.mock("@tanstack/react-router-devtools", () => {
   throw new Error("Client-only Router Devtools were loaded during SSR");
 });
 vi.mock("@tanstack/react-router", () => ({
+  retainSearchParams: () => () => ({}),
   createRootRouteWithContext: () => (options: unknown) => ({ options }),
   HeadContent: () => null,
   Outlet: () => null,

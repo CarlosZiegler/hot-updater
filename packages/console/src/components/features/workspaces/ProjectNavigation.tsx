@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import {
   Activity,
   Bell,
@@ -9,7 +10,8 @@ import {
   Check,
   ChevronDown,
   FolderOpen,
-  Server,
+  Rocket,
+  ChevronRight,
   Settings2,
   Terminal,
   Users,
@@ -51,21 +53,24 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 
 import { type App, type Registry, roles } from "./apps";
+import {
+  releaseOrigin,
+  sectionLabels,
+  type Section,
+} from "./release-navigation";
 
 const sections = [
-  { id: "builds", label: "Builds", icon: HardDrive, group: "Project" },
-  { id: "activity", label: "Activity", icon: Activity, group: "Project" },
-  { id: "push", label: "Push notifications", icon: Bell, group: "Project" },
+  { id: "builds", icon: HardDrive, group: "Project" },
+  { id: "activity", icon: Activity, group: "Project" },
+  { id: "push", icon: Bell, group: "Project" },
   {
     id: "configuration",
-    label: "Configuration",
     icon: Settings2,
     group: "Settings",
   },
-  { id: "members", label: "Members", icon: Users, group: "Settings" },
-  { id: "cli", label: "CLI", icon: Terminal, group: "Settings" },
+  { id: "members", icon: Users, group: "Settings" },
+  { id: "cli", icon: Terminal, group: "Settings" },
 ] as const;
-export type Section = (typeof sections)[number]["id"];
 
 function visible(app: App) {
   return sections.filter(
@@ -320,56 +325,81 @@ export function ProjectNavigation({
               <SidebarMenu>
                 {visible(selected)
                   .filter((item) => item.group === group)
-                  .map(({ id, label, icon: Icon }) => (
+                  .map(({ id, icon: Icon }) => (
                     <SidebarMenuItem key={id}>
                       <SidebarMenuButton
                         className="min-h-9 text-sm max-md:min-h-11 data-active:[&_svg]:text-primary"
-                        tooltip={label}
+                        tooltip={sectionLabels[id]}
                         aria-current={section === id ? "page" : undefined}
                         isActive={section === id}
                         disabled={busy}
                         onClick={() => open(selected, id)}
                       >
                         <Icon />
-                        <span>{label}</span>
+                        <span>{sectionLabels[id]}</span>
                       </SidebarMenuButton>
                     </SidebarMenuItem>
                   ))}
               </SidebarMenu>
             </SidebarGroup>
           ))}
-        {registry?.canCreate && registry.accounts && (
+        {(shared || (registry?.canCreate && registry.accounts)) && (
           <SidebarGroup>
-            <SidebarGroupLabel>Organization</SidebarGroupLabel>
+            <SidebarGroupLabel>
+              {shared ? "Administration" : "Organization"}
+            </SidebarGroupLabel>
             <SidebarMenu>
-              <SidebarMenuItem>
-                <SidebarMenuButton
-                  tooltip="Apple Developer"
-                  onClick={() => {
-                    setOpenMobile(false);
-                    appleTeam();
-                  }}
-                >
-                  <Settings2 />
-                  <span>Apple Developer</span>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            </SidebarMenu>
-          </SidebarGroup>
-        )}
-        {shared && (
-          <SidebarGroup className="mt-auto border-t">
-            <SidebarGroupLabel>Administration</SidebarGroupLabel>
-            <SidebarMenu>
-              <SidebarMenuItem>
-                <SidebarMenuButton
-                  tooltip="Shared backend"
-                  render={<a href="/overview" aria-label="Shared backend" />}
-                >
-                  <Server />
-                  <span>Shared backend</span>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
+              {shared && (
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    size="lg"
+                    className="gap-2.5 text-sm"
+                    tooltip="Release center · All projects"
+                    disabled={loading || busy}
+                    render={
+                      <Link
+                        to="/overview"
+                        disabled={loading || busy}
+                        search={{
+                          fromWorkspace: releaseOrigin(
+                            registry?.accountId,
+                            selected?.slug,
+                            section,
+                          ),
+                        }}
+                        onClick={() => setOpenMobile(false)}
+                      />
+                    }
+                  >
+                    <Rocket aria-hidden />
+                    <span className="grid min-w-0 flex-1 text-left leading-tight group-data-[collapsible=icon]:hidden">
+                      <span className="font-medium">Release center</span>
+                      <span className="text-xs text-muted-foreground">
+                        All projects
+                      </span>
+                    </span>
+                    <ChevronRight
+                      className="ml-auto text-muted-foreground group-data-[collapsible=icon]:hidden"
+                      aria-hidden
+                    />
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              )}
+              {registry?.canCreate && registry.accounts && (
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    className="min-h-9 text-sm max-md:min-h-11"
+                    tooltip="Apple Developer"
+                    onClick={() => {
+                      setOpenMobile(false);
+                      appleTeam();
+                    }}
+                  >
+                    <Settings2 />
+                    <span>Apple Developer</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              )}
             </SidebarMenu>
           </SidebarGroup>
         )}
