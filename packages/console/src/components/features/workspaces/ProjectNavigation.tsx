@@ -3,7 +3,6 @@ import {
   Activity,
   Bell,
   HardDrive,
-  Layers,
   Plus,
   Pin,
   Building2,
@@ -51,7 +50,8 @@ import {
 } from "@/components/ui/sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
 
-import { type App, type Registry, roles } from "./apps";
+import { type App, type Registry } from "./apps";
+import { ProjectMark } from "./ProjectMark";
 import {
   releaseOrigin,
   sectionLabels,
@@ -81,21 +81,6 @@ function visible(app: App) {
 
 export function projectSection(app: App, tab?: string) {
   return visible(app).find(({ id }) => id === tab) ?? sections[0];
-}
-
-function ProjectMark({ app }: { app?: App }) {
-  return (
-    <span
-      aria-hidden
-      className="grid size-6 shrink-0 place-items-center rounded-full border bg-background text-xs font-semibold text-foreground"
-    >
-      {app ? (
-        Array.from(app.name)[0]?.toUpperCase()
-      ) : (
-        <Layers className="size-4" />
-      )}
-    </span>
-  );
 }
 
 export function ProjectNavigation({
@@ -266,7 +251,7 @@ export function ProjectNavigation({
                           {app.name}
                         </span>
                         <span className="truncate text-xs text-muted-foreground">
-                          {app.slug} · {roles[app.role].label}
+                          {app.slug}
                         </span>
                       </span>
                       {app.id === pinned && (

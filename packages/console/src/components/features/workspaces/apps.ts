@@ -31,7 +31,26 @@ type Invitation = {
   expiresAt: string;
 };
 
+export type DailyCounts = {
+  day: number;
+  builds: number;
+  ios: number;
+  android: number;
+  operations: number;
+  failed: number;
+};
+
 export type App = {
+  summary?: {
+    daily: DailyCounts[];
+    icon?: string;
+    latestBuild: number | null;
+    latestVersion: string | null;
+    latestPlatform: string | null;
+    latestOperation: number | null;
+    latestAction: string | null;
+    latestState: string | null;
+  };
   id: string;
   name: string;
   slug: string;
@@ -42,6 +61,7 @@ export type App = {
 
 export type Account = { id: string; name: string; appleTeamId?: string | null };
 export type Registry = {
+  today?: number;
   accountId?: string;
   accounts?: Account[];
   canCreateAccount?: boolean;

@@ -1,9 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, Pin, Mail, Plus, Terminal } from "lucide-react";
+import { ChevronRight, Pin, Mail, Terminal } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { toast } from "sonner";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -29,6 +28,7 @@ import {
   roles,
 } from "./apps";
 import { ProjectAccess } from "./ProjectAccess";
+import { ProjectDirectory } from "./ProjectDirectory";
 import { ProjectNavigation, projectSection } from "./ProjectNavigation";
 import { CliPairing } from "./ProjectOperations";
 import { sectionLabels, type Section } from "./release-navigation";
@@ -173,7 +173,6 @@ export function Projects({
   const [creating, setCreating] = useState(false);
   const [dialog, setDialog] = useState<"organization" | "team">();
   const [notice, setNotice] = useState("");
-  const [filter, setFilter] = useState("");
   const projects = useQuery({
     queryKey,
     queryFn: ({ signal }) => appsRequest(undefined, signal, search.account),
@@ -222,7 +221,6 @@ export function Projects({
     setNotice("");
     setCreating(false);
     setDialog(undefined);
-    setFilter("");
   }
   function select(app: App, tab?: Section) {
     reset();
@@ -278,19 +276,11 @@ export function Projects({
 
   const {
     organization = "",
-    apps = [],
-    canCreate = false,
     userId = "",
+    canCreate = false,
     pending = [],
   } = registry ?? {};
   const invitation = search.invite;
-  const visible = apps
-    .filter((app) =>
-      (app.name + " " + app.slug)
-        .toLowerCase()
-        .includes(filter.trim().toLowerCase()),
-    )
-    .sort((a, b) => Number(b.id === pinned) - Number(a.id === pinned));
   const activeAccount = registry?.accounts?.find((a) => a.id === accountId);
   const linkedInvite = pending.find((item) => item.id === invitation);
   const invitations = linkedInvite
@@ -372,9 +362,6 @@ export function Projects({
                   }
                 />
               </Button>
-              <Badge variant="outline" className="max-sm:hidden">
-                {roles[selected.role].label}
-              </Badge>
             </>
           )}
         </header>
@@ -481,84 +468,17 @@ export function Projects({
                   </p>
                 )}
                 {!selected && (
-                  <section
-                    aria-label="Available projects"
-                    className="grid min-w-0 gap-4"
-                  >
-                    <div className="flex items-center gap-3">
-                      <h2 className="min-w-0 flex-1 truncate text-xl font-semibold">
-                        {organization}
-                      </h2>
-                      {canCreate && (
-                        <Button
-                          disabled={busy}
-                          onClick={() => {
-                            reset();
-                            setCreating(true);
-                          }}
-                        >
-                          <Plus />
-                          New project
-                        </Button>
-                      )}
-                    </div>
-                    {apps.length > 0 ? (
-                      <>
-                        {apps.length > 6 && (
-                          <Input
-                            type="search"
-                            aria-label="Filter projects"
-                            placeholder="Filter projects…"
-                            value={filter}
-                            onChange={(e) => setFilter(e.target.value)}
-                          />
-                        )}
-                        {!visible.length ? (
-                          <p role="status">No matching projects.</p>
-                        ) : (
-                          <div className="divide-y overflow-hidden rounded-xl border bg-card">
-                            {visible.map((app) => (
-                              <Button
-                                variant="ghost"
-                                key={app.id}
-                                type="button"
-                                className="h-auto w-full min-w-0 justify-start gap-3 p-4 text-left"
-                                disabled={busy}
-                                onClick={() => select(app)}
-                              >
-                                <span className="min-w-0 flex-1">
-                                  <span className="block truncate text-sm font-medium">
-                                    {app.name}
-                                  </span>
-                                  <span className="block truncate text-xs text-muted-foreground">
-                                    {app.slug}
-                                  </span>
-                                </span>
-                                {app.id === pinned && (
-                                  <Pin
-                                    aria-label="Pinned"
-                                    className="size-4 text-muted-foreground"
-                                  />
-                                )}
-                                <Badge variant="outline">
-                                  {roles[app.role].label}
-                                </Badge>
-                                <ChevronRight className="size-4 text-muted-foreground" />
-                              </Button>
-                            ))}
-                          </div>
-                        )}
-                      </>
-                    ) : (
-                      !pending.length && (
-                        <p className="text-muted-foreground">
-                          {canCreate
-                            ? "Create your first project to connect an app."
-                            : "Ask an admin to invite you to a project."}
-                        </p>
-                      )
-                    )}
-                  </section>
+                  <ProjectDirectory
+                    registry={registry}
+                    pinned={pinned}
+                    pin={pin}
+                    busy={busy}
+                    select={select}
+                    create={() => {
+                      reset();
+                      setCreating(true);
+                    }}
+                  />
                 )}
                 {selected && section && (
                   <section

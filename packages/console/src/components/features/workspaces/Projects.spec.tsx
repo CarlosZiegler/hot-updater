@@ -465,3 +465,84 @@ it("keeps the Apple team on the selected organization and allows clearing it", a
     ),
   );
 });
+
+it("shows workspace counts and project icons across layouts without repeating roles", async () => {
+  const today = 20000;
+  const snapshot = {
+    today,
+    ...initial,
+    apps: [
+      {
+        ...app,
+        summary: {
+          icon: "iVBORw0KGgoAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          latestBuild: today * 86400000,
+          latestVersion: "1.2.3",
+          latestPlatform: "ios",
+          latestOperation: null,
+          latestAction: null,
+          latestState: null,
+          daily: [
+            {
+              day: today - 40,
+              builds: 30,
+              ios: 30,
+              android: 0,
+              operations: 0,
+              failed: 0,
+            },
+            {
+              day: today,
+              builds: 7,
+              ios: 4,
+              android: 3,
+              operations: 2,
+              failed: 1,
+            },
+          ],
+        },
+      },
+      {
+        ...other,
+        summary: {
+          latestBuild: null,
+          latestVersion: null,
+          latestPlatform: null,
+          latestOperation: null,
+          latestAction: null,
+          latestState: null,
+          daily: [],
+        },
+      },
+    ],
+  };
+  mount({ registry: snapshot });
+  const region = within(
+    await screen.findByRole("region", { name: "Available projects" }),
+  );
+  expect(region.queryByText("Admin")).toBeNull();
+  expect(region.getByText("4 iOS · 3 Android")).toBeTruthy();
+  expect(region.getByText("1 failed")).toBeTruthy();
+  expect(region.getByText("1 / 2")).toBeTruthy();
+  const atlas = region.getByRole("button", { name: "Open Atlas" });
+  expect(atlas.querySelector("img")?.src).toMatch(/^data:image\/png;base64,/);
+  fireEvent.click(region.getByLabelText("Grid view"));
+  await waitFor(() =>
+    expect(
+      region.getByLabelText("Grid view").getAttribute("aria-pressed"),
+    ).toBe("true"),
+  );
+  fireEvent.change(region.getByLabelText("Filter projects"), {
+    target: { value: "north" },
+  });
+  expect(region.queryByRole("button", { name: "Open Atlas" })).toBeNull();
+  expect(region.getByText("4 iOS · 3 Android")).toBeTruthy();
+  cleanup();
+  mount({ registry: snapshot });
+  expect(
+    (await screen.findByLabelText("Grid view")).getAttribute("aria-pressed"),
+  ).toBe("true");
+  fireEvent.click(screen.getByLabelText("List view"));
+  fireEvent.click(screen.getByRole("button", { name: "Open North" }));
+  expect(window.location.search).toBe("?app=north");
+});

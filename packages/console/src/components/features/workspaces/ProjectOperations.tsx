@@ -142,7 +142,7 @@ function Settings({
   const [request, confirm] = useState<Confirmation>();
   const [busy, setBusy] = useState(false);
   const [environment, setEnvironment] = useState("development");
-  const [kind, setKind] = useState("public");
+  const [kind, setKind] = useState("secret");
   const admin = app.role === "admin";
   async function save(fields: Record<string, string>, form?: HTMLFormElement) {
     if (busy) return;
@@ -181,7 +181,7 @@ function Settings({
       if (form) {
         form.reset();
         setEnvironment("development");
-        setKind("public");
+        setKind("secret");
       }
       reload();
       toast.success("Configuration updated.");
@@ -199,14 +199,13 @@ function Settings({
       <Panel
         title="Environment variables"
         icon={ListFilter}
-        description="Only names and visibility are listed after saving."
+        description="Saved values stay hidden here. Signing stays on your build machine."
       >
-        <p className="text-muted-foreground">
-          Public variables can ship in the app. Secrets and credentials are
-          encrypted and hidden after saving. Signing stays on your build
-          machine.
-        </p>
-        {values.length === 0 && <p>No configuration visible.</p>}
+        {values.length === 0 && (
+          <p className="text-sm text-muted-foreground">
+            No variables visible for this project.
+          </p>
+        )}
         {values.map((v) => (
           <div
             key={v.environment + ":" + v.name}
@@ -288,7 +287,7 @@ function Settings({
                   </SelectTrigger>
                   <SelectContent>
                     <SelectGroup>
-                      {["public", "secret", "credential"].map((x) => (
+                      {["secret", "credential", "public"].map((x) => (
                         <SelectItem key={x} value={x}>
                           {x}
                         </SelectItem>
@@ -319,6 +318,7 @@ function Settings({
                 <FieldLabel htmlFor="variable-value">Value</FieldLabel>
                 <Input
                   id="variable-value"
+                  aria-describedby="variable-policy"
                   required
                   name="value"
                   key={kind}
@@ -327,6 +327,19 @@ function Settings({
                 />
               </Field>
             </FieldGroup>
+            <p
+              id="variable-policy"
+              role="status"
+              className={
+                kind === "public"
+                  ? "rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-200"
+                  : "text-sm text-muted-foreground"
+              }
+            >
+              {kind === "public"
+                ? "Public values are stored as plain text and can be downloaded by developers or included in the app. Never enter private keys or passwords here."
+                : "The server encrypts this value before storage. The dashboard and CLI cannot show it again. Keep a separate copy for signing and builds."}
+            </p>
             <div>
               <Button type="submit" disabled={busy}>
                 Save variable
