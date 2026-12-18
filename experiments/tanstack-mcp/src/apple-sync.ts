@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
 import { z } from "zod";
@@ -63,7 +64,34 @@ export function projectionSql(id: string, app: string, input: unknown) {
   );
 }
 
+// Every attempt must reuse the exact same checked_at. A late retry must
+// never overwrite a newer report, even when the previous response was lost.
+export async function publishProjection(
+  sql: string,
+  execute: (statement: string) => { status: number | null; stdout: string },
+  wait: (ms: number) => Promise<void> = sleep,
+) {
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const result = execute(sql);
+      if (
+        result.status === 0 &&
+        JSON.parse(result.stdout)?.[0]?.success === true
+      )
+        return;
+    } catch {
+      // Neither provider error bodies nor process arguments are safe to log.
+    }
+    if (attempt < 3) await wait(attempt * 2000);
+  }
+  throw new Error("Publish failed after three attempts.");
+}
+
+let stage = "configuration";
 async function sync() {
+  const publish = process.argv.length === 3 && process.argv[2] === "--publish";
+  if (!publish && process.argv.length !== 2)
+    throw new Error("Unknown arguments.");
   const dir = join(homedir(), ".config/hu-workspace-preview");
   const config = settings.parse(read(join(dir, "sync.json")));
   const cmd = { command: "status", app: config.app } as const;
@@ -72,12 +100,14 @@ async function sync() {
     source,
     read(join(source.root, "apps/mobile/zietec-ios.json")),
   );
+  stage = "Apple account";
   const adapter = await import(
     pathToFileURL(join(source.root, "scripts", source.script + "-store.mjs"))
       .href
   );
   const run: Asc = adapter.appleClient();
   adapter.assertCorporateApp(run, release);
+  stage = "Apple history";
   const builds = queryApple(
     { command: "builds", app: config.app, limit: 1 },
     release,
@@ -91,35 +121,36 @@ async function sync() {
   if (!("builds" in builds) || !("uploads" in uploads))
     throw new Error("Missing Apple history.");
   const latest = latestTarget(builds.builds, uploads.uploads);
+  stage = "Apple status";
   const report = queryApple(cmd, { ...release, ...latest }, run);
   const sql = projectionSql(config.project, config.app, report);
-  if (process.argv.length === 3 && process.argv[2] === "--publish") {
-    const result = spawnSync(
-      config.wrangler,
-      [
-        "d1",
-        "execute",
-        "RELEASE_DB",
-        "--remote",
-        "--config",
-        join(dir, "release-db.json"),
-        "--command",
-        sql,
-        "--json",
-      ],
-      {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
-        timeout: 60000,
-        env: { ...process.env, CI: "true", WRANGLER_SEND_METRICS: "false" },
-      },
+  if (publish) {
+    stage = "database publish";
+    await publishProjection(sql, (statement) =>
+      spawnSync(
+        config.wrangler,
+        [
+          "d1",
+          "execute",
+          "RELEASE_DB",
+          "--remote",
+          "--config",
+          join(dir, "release-db.json"),
+          "--command",
+          statement,
+          "--json",
+        ],
+        {
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "ignore"],
+          timeout: 90000,
+          killSignal: "SIGKILL",
+          env: { ...process.env, CI: "true", WRANGLER_SEND_METRICS: "false" },
+        },
+      ),
     );
-    if (result.status !== 0 || JSON.parse(result.stdout)?.[0]?.success !== true)
-      throw new Error("Publish failed.");
     console.log("Published Apple summary.");
-  } else if (process.argv.length === 2)
-    console.log("Verified Apple summary (dry run).");
-  else throw new Error("Unknown arguments.");
+  } else console.log("Verified Apple summary (dry run).");
 }
 if (
   process.argv[1] &&
@@ -127,7 +158,9 @@ if (
 ) {
   sync().catch(() => {
     console.error(
-      "Apple summary unavailable. The last successful update is retained.",
+      "Apple sync failed during " +
+        stage +
+        ". The last successful update is retained.",
     );
     process.exitCode = 1;
   });

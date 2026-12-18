@@ -1,6 +1,10 @@
 import { expect, it } from "vitest";
 
-import { latestTarget, projectionSql } from "./apple-sync.ts";
+import {
+  latestTarget,
+  projectionSql,
+  publishProjection,
+} from "./apple-sync.ts";
 it("tracks newer builds, versions and pending transfers without editing the build plan", () => {
   const build = {
     version: "1.2",
@@ -39,4 +43,32 @@ it("publishes only the summary and rejects unexpected identifiers", () => {
   expect(sql).toContain("excluded.checked_at>apple_release.checked_at");
   expect(() => projectionSql("demo'", "Demo", input)).toThrow();
   expect(() => projectionSql("demo", "user@example.com", input)).toThrow();
+});
+
+it("retries the same projection after a lost response and bounds failures", async () => {
+  const calls: string[] = [];
+  const wait = async () => {};
+  await publishProjection(
+    "same",
+    (sql) => {
+      calls.push(sql);
+      return {
+        status: 0,
+        stdout: calls.length === 1 ? "invalid" : '[{"success":true}]',
+      };
+    },
+    wait,
+  );
+  expect(calls).toEqual(["same", "same"]);
+  await expect(
+    publishProjection(
+      "private",
+      () => {
+        calls.push("retry");
+        throw new Error("private");
+      },
+      wait,
+    ),
+  ).rejects.toThrow(/^Publish failed after three attempts\.$/);
+  expect(calls).toHaveLength(5);
 });
