@@ -30,7 +30,7 @@ const usage = `Usage: hu <command>
   projects link <slug> [--account <id>]
   builds | submissions | logs | credentials
   env pull [--environment development|preview|production]
-  build ios [--submit] [--confirm]
+  build ios|android [--submit] [--confirm]
   submit [ios] --build <number> [--confirm]
   update [--confirm]
 
@@ -79,6 +79,13 @@ const adapter = z.strictObject({
       name: z.string().min(1),
       appId: z.string().regex(/^[1-9]\d+$/),
       testOnly: z.boolean().optional(),
+    })
+    .optional(),
+  android: z
+    .strictObject({
+      directory,
+      scheme: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/),
+      channel: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/),
     })
     .optional(),
   ota: z
@@ -232,6 +239,7 @@ type Write = {
   action: "build" | "submit" | "update";
   confirm: boolean;
   submit?: boolean;
+  platform?: "ios" | "android";
   build?: string;
 };
 function releasePlan(
@@ -254,13 +262,18 @@ function releasePlan(
     );
   const { apple, ota } = config;
   const production =
-    write.action !== "build" || !apple?.testOnly || Boolean(write.submit);
+    write.platform === "android" ||
+    write.action !== "build" ||
+    !apple?.testOnly ||
+    Boolean(write.submit);
   if (project.role === "viewer" || (production && project.role === "developer"))
     throw new HuError("Your project role cannot perform this action.");
 
-  if (write.action === "update") {
-    if (!ota) throw new HuError("Configure an approved update channel first.");
-    const dir = realpathSync(ota.directory);
+  if (write.action === "update" || write.platform === "android") {
+    const target = write.action === "update" ? ota : config.android;
+    if (!target)
+      throw new HuError("Configure an approved local adapter first.");
+    const dir = realpathSync(target.directory);
     const binary = join(dir, "node_modules/.bin/hot-updater");
     for (const path of [dir, realpathSync(binary)]) {
       const rel = relative(cwd, path);
@@ -269,16 +282,42 @@ function releasePlan(
           "Update tools must stay inside the approved project.",
         );
     }
+    if ("scheme" in target) {
+      const args = [
+        "native-build",
+        "android",
+        "--scheme",
+        target.scheme,
+        "--channel",
+        target.channel,
+      ];
+      if (write.submit) args.push("--submit", "play-internal");
+      return {
+        production,
+        preview: async () => ({
+          platform: "android",
+          scheme: target.scheme,
+          channel: target.channel,
+          submit: write.submit ? "play-internal" : null,
+        }),
+        execute: async () => {
+          host.deploy(binary, args, dir);
+        },
+      };
+    }
     const args = [
       "deploy",
       "--platform",
-      ota.platform,
+      target.platform,
       "--channel",
-      ota.channel,
+      target.channel,
     ];
     return {
       production,
-      preview: async () => ({ channel: ota.channel, platform: ota.platform }),
+      preview: async () => ({
+        channel: target.channel,
+        platform: target.platform,
+      }),
       execute: async () => {
         host.deploy(binary, args, dir);
       },
@@ -353,7 +392,10 @@ async function release(
   const appId = project.id;
   const start = z.object({ id }).parse(
     await post(host, session, {
-      action: write.action,
+      action:
+        write.action === "build" && write.submit
+          ? "build-submit"
+          : write.action,
       accountId,
       appId,
       production: plan.production,
@@ -384,7 +426,14 @@ async function release(
 function details(action: string, data: unknown) {
   const time = z.number();
   const text = z.string();
-  const activity = z.object({ action: text, state: text, created: time });
+  const activity = z.object({
+    action: text,
+    state: text,
+    created: time,
+    durationSeconds: z.int().nonnegative().nullish(),
+    cacheHits: z.int().nonnegative().nullish(),
+    cacheTasks: z.int().nonnegative().nullish(),
+  });
   const events = z.array(z.object({ type: text, state: text, received: time }));
   switch (action) {
     case "logs":
@@ -423,8 +472,13 @@ function details(action: string, data: unknown) {
         })
         .parse(data);
       return {
-        apple,
-        submissions: history.filter((row) => row.action === "submit"),
+        apple: apple && {
+          ...apple,
+          stale: Date.now() - apple.checkedAt > 30 * 60_000,
+        },
+        submissions: history.filter(
+          (row) => row.action === "submit" || row.action === "build-submit",
+        ),
       };
     }
     case "credentials": {
@@ -499,9 +553,14 @@ function parse(args: string[]) {
       }
       break;
     case "build":
-      if (sub === "ios") {
+      if (sub === "ios" || sub === "android") {
         check(2, "submit", "confirm");
-        return { command, submit: values.submit, confirm: !!values.confirm };
+        return {
+          command,
+          platform: sub as "ios" | "android",
+          submit: values.submit,
+          confirm: !!values.confirm,
+        };
       }
       break;
     case "submit":
@@ -616,6 +675,7 @@ export async function runHu(args: string[], host: Runtime = runtime()) {
       confirm: !!options.confirm,
       build: options.build,
       submit: options.submit,
+      platform: options.platform,
     });
   }
   if (command === "env") {

@@ -124,6 +124,11 @@ Specify `origin` on each entry for a non-default host.
     "appId": "example-managed-id",
     "root": "/absolute/path/to/atlas",
     "apple": { "name": "Atlas", "appId": "12345" },
+    "android": {
+      "directory": "/absolute/path/to/atlas/apps/mobile",
+      "scheme": "release",
+      "channel": "production"
+    },
     "ota": {
       "directory": "/absolute/path/to/atlas/apps/mobile",
       "platform": "ios",
@@ -133,7 +138,7 @@ Specify `origin` on each entry for a non-default host.
 ]
 ```
 
-Both adapters are optional. The Apple name, numeric Apple ID and root must
+All adapters are optional. The Apple name, numeric Apple ID and root must
 match your approved `~/.config/hu-workspace-preview/apple.json` entry. The
 existing Apple adapter checks the release identity and workflow revision.
 Only approve trusted working trees and reviewed scripts, including for
@@ -143,6 +148,8 @@ previews. The update executable must be installed at
 ```sh
 hu build ios
 hu build ios --submit
+hu build android
+hu build android --submit
 hu submit ios --build 12
 hu update
 ```
@@ -157,3 +164,19 @@ reviewed build to Apple without requesting App Store review.
 The CLI reports whether the local action succeeded. A successful workflow
 dispatch means the workflow was requested. Check the console and the
 provider before retrying an interrupted operation.
+
+## Reconcile activity and store reports
+
+The Android adapter runs the local Hot Updater binary with the configured
+scheme and channel. Use a scheme that produces an Android App Bundle with
+Google Play credentials configured on the release host. Only the internal
+track is available through the combined build and submit command. A preview
+does not run Gradle or contact the store. A combined attempt produces one
+`build-submit` entry. A failed attempt can fail before the upload starts.
+
+`list_submissions` returns the latest authorized Apple snapshots separately
+from submission attempts. Compare the upload build with activeInternalBuild.
+A snapshot older than 30 minutes is marked stale. An empty attempt list is
+not evidence of an empty TestFlight account. `get_insights` measures the
+latest 100 builds and operations. Zero cache reports means unknown reuse.
+Workflow time is elapsed time, not billed minutes or a monetary cost.

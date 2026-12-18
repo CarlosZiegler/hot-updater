@@ -105,6 +105,7 @@ function setup() {
           appId: "a",
           root: cwd,
           apple: { appId: "123", name: "Atlas", testOnly },
+          android: { directory: cwd, scheme: "release", channel: "production" },
           ota: { directory: cwd, channel: "preview", platform: "ios" },
         },
       ]),
@@ -358,4 +359,43 @@ it("pins the default account on new links even without an explicit selector", as
   };
   await expect(run("logs")).rejects.toThrow("Invalid project link");
   expect(requests.at(-1)).toEqual({ action: "projects", accountId: "org" });
+});
+
+it("limits Android releases to the approved scheme and Google Play internal track", async () => {
+  const { run, connect, configure, deploy, cwd, project, responses, requests } =
+    setup();
+  await connect();
+  await expect(run("build", "android", "--confirm")).rejects.toThrow();
+  configure();
+  expect(await run("build", "android", "--submit")).toMatchObject({
+    confirmed: false,
+    preview: { submit: "play-internal" },
+  });
+  await expect(
+    run("build", "android", "--track", "production", "--confirm"),
+  ).rejects.toThrow();
+  project.role = "developer";
+  await expect(run("build", "android", "--confirm")).rejects.toThrow("role");
+  expect(deploy).not.toHaveBeenCalled();
+  project.role = "admin";
+  responses["build-submit"] = { id: "release" };
+  await run("build", "android", "--submit", "--confirm");
+  expect(deploy).toHaveBeenCalledWith(
+    join(cwd, "node_modules/.bin/hot-updater"),
+    [
+      "native-build",
+      "android",
+      "--scheme",
+      "release",
+      "--channel",
+      "production",
+      "--submit",
+      "play-internal",
+    ],
+    cwd,
+  );
+  expect(requests.slice(-2)).toEqual([
+    { action: "build-submit", appId: "a", production: true },
+    { action: "finish", appId: "a", id: "release", success: true },
+  ]);
 });
