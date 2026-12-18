@@ -12,6 +12,7 @@ import {
   Rocket,
   ChevronRight,
   Settings2,
+  KeyRound,
   Terminal,
   Users,
 } from "lucide-react";
@@ -49,8 +50,10 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
+import type { ConsolePrincipal } from "@/index";
 
 import { type App, type Registry } from "./apps";
+import type { SettingsPage } from "./ProfileMenu";
 import { ProjectMark } from "./ProjectMark";
 import {
   releaseOrigin,
@@ -96,7 +99,10 @@ export function ProjectNavigation({
   account,
   directory,
   createAccount,
-  appleTeam,
+  credentials,
+  principal,
+  openSettings,
+  showCredentials,
 }: {
   pinned?: string;
   loading: boolean;
@@ -110,7 +116,10 @@ export function ProjectNavigation({
   account: (id: string) => void;
   directory: () => void;
   createAccount: () => void;
-  appleTeam: () => void;
+  credentials: () => void;
+  principal?: ConsolePrincipal;
+  openSettings?: (page: SettingsPage) => void;
+  showCredentials?: boolean;
 }) {
   const { setOpenMobile } = useSidebar();
   const [expanded, setExpanded] = useState(false);
@@ -370,14 +379,16 @@ export function ProjectNavigation({
                 <SidebarMenuItem>
                   <SidebarMenuButton
                     className="min-h-9 text-sm max-md:min-h-11"
-                    tooltip="Apple Developer"
+                    tooltip="Credentials"
+                    isActive={showCredentials}
+                    aria-current={showCredentials ? "page" : undefined}
                     onClick={() => {
                       setOpenMobile(false);
-                      appleTeam();
+                      credentials();
                     }}
                   >
-                    <Settings2 />
-                    <span>Apple Developer</span>
+                    <KeyRound />
+                    <span>Credentials</span>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
               )}
@@ -385,7 +396,12 @@ export function ProjectNavigation({
           </SidebarGroup>
         )}
       </SidebarContent>
-      <ConsoleFooter currentPath="/projects" canSignOut />
+      <ConsoleFooter
+        principal={principal}
+        openSettings={openSettings}
+        currentPath="/projects"
+        canSignOut
+      />
     </Sidebar>
   );
 }

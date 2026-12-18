@@ -1,6 +1,11 @@
-# Read-only Hot Updater snapshot over MCP
+# Read-only Hot Updater MCP
 
-This standalone experiment uses [TanStack AI's stdio server](https://tanstack.com/ai/latest/docs/mcp/server-stdio) to expose a local snapshot to an MCP client. The host chooses the file at startup. A tool cannot choose a file, run a command, contact a store or deploy anything. No model, credential or HTTP server is needed.
+This standalone experiment uses [TanStack AI's stdio server](https://tanstack.com/ai/latest/docs/mcp/server-stdio). It has two explicit modes.
+
+- [Live project](hu.md#connect-an-mcp-client) uses `hu mcp login` and `hu mcp serve` to read one approved project from a managed console. Each call checks the grant. An MCP client never gets the token.
+- Offline snapshot uses `node src/index.ts /absolute/path/to/snapshot.json`. The host chooses the file at startup. This mode needs no account and never contacts the console.
+
+Neither mode gives tools access to a shell, a file picker, app store credentials or deployment commands.
 
 ## Run locally
 

@@ -12,6 +12,7 @@ import { useEffect, useState } from "react";
 import { AppSidebar } from "@/components/AppSidebar";
 import { ConsoleAccessPage } from "@/components/ConsoleAccessPage";
 import { releaseSearch } from "@/components/features/workspaces/release-search";
+import { SecondFactorChallenge } from "@/components/features/workspaces/SecondFactor";
 import { NotFoundPage } from "@/components/NotFoundPage";
 import { SchemaMigrationRequired } from "@/components/SchemaMigrationRequired";
 import { ThemeProvider } from "@/components/ThemeProvider";
@@ -26,7 +27,7 @@ import {
 import { consoleFeaturesQueryOptions } from "@/lib/console-features-api";
 import { useSchemaMigration } from "@/lib/schema-migration-api";
 
-import type { ConsoleWorkspace } from "../index";
+import type { ConsoleWorkspace, ConsolePrincipal } from "../index";
 
 import appCss from "../styles.css?url";
 
@@ -151,6 +152,8 @@ export function RootDocument({ children }: { children: React.ReactNode }) {
 function RootLayout() {
   const { access, providers } = Route.useLoaderData();
 
+  if (access.status === "forbidden" && access.principal.requiresSecondFactor)
+    return <SecondFactorChallenge />;
   if (access.status === "forbidden" && access.principal.managedApps)
     return <GuestConsole />;
   if (access.status !== "authorized") {
@@ -159,6 +162,7 @@ function RootLayout() {
 
   return (
     <AuthorizedConsole
+      principal={access.principal}
       workspace={access.principal.workspace}
       canSignOut={providers.length > 0}
     />
@@ -166,9 +170,11 @@ function RootLayout() {
 }
 
 function AuthorizedConsole({
+  principal,
   canSignOut,
   workspace,
 }: {
+  principal: ConsolePrincipal;
   canSignOut: boolean;
   workspace?: ConsoleWorkspace;
 }) {
@@ -191,7 +197,11 @@ function AuthorizedConsole({
     return <Outlet />;
   return (
     <SidebarProvider>
-      <AppSidebar workspace={workspace} canSignOut={canSignOut} />
+      <AppSidebar
+        principal={workspace?.managedApps ? principal : undefined}
+        workspace={workspace}
+        canSignOut={canSignOut}
+      />
       <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
         {schema.status ? (
           <SchemaMigrationRequired

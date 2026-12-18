@@ -23,6 +23,7 @@ export type ConsoleWorkspace = Readonly<{
 }>;
 
 export type ConsolePrincipal = Readonly<{
+  requiresSecondFactor?: boolean;
   managedApps?: boolean;
   email: string;
   workspace?: ConsoleWorkspace;

@@ -8,6 +8,48 @@ following shell function provides the short command from any working tree.
 hu() { node "$HOME/.local/share/hu-workspace-preview/src/hu.ts" "$@"; }
 ```
 
+## Connect an MCP client
+
+The live bridge uses a separate login from the workspace CLI. Use a managed
+console with the MCP endpoint and database migration `0011_mcp`. Run
+`hu mcp login` in a trusted terminal. Open the printed HTTPS address,
+sign in and complete two-factor verification if enabled. Choose one project,
+paste your terminal code within three minutes and review the access request.
+Approve only a code from a login you started. Check the project with
+`hu mcp status`.
+
+Configure the client to start the local stdio process. Use an executable
+path if `hu` is a shell function or is missing from the client's PATH.
+For example, use the absolute path to Node as the command and prepend
+the absolute path to `src/hu.ts` to the arguments.
+
+```json
+{
+  "mcpServers": {
+    "hot-updater": { "command": "hu", "args": ["mcp", "serve"] }
+  }
+}
+```
+
+The token is stored in `~/.config/hu/mcp-default.json` with mode 0600.
+Keep this file out of source control and client configuration. To connect
+another project, use a distinct profile such as `hu mcp login atlas` and
+`hu mcp serve atlas`. The same profile argument works for status and logout.
+
+Each connection expires after eight hours. Run `hu mcp logout` or revoke
+the connection in account settings to stop access earlier. After remote
+revocation, use logout to clear the local profile before pairing again.
+Restart the client after logging in again. A running process stays bound
+to its original connection.
+
+The live tools are `list_apps`, `list_native_builds`, `list_activity`,
+`list_submissions` and `get_insights`. They read the approved project,
+its latest 100 recorded builds and its latest 100 operations. Submissions
+come from recorded submit commands. Check the store for approval status.
+Variables, credentials and membership details stay out of these results.
+If the connection expires or access changes, the client receives an error.
+To use the separate snapshot tools, follow the [offline setup](README.md#run-locally).
+
 ## Pair and choose a project
 
 ```sh

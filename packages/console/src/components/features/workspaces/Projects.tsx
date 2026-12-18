@@ -16,6 +16,7 @@ import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { SidebarInset, SidebarTrigger } from "@/components/ui/sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
+import type { ConsolePrincipal } from "@/index";
 import { cn } from "@/lib/utils";
 
 import { AccountDialog } from "./AccountDialog";
@@ -27,11 +28,18 @@ import {
   projectSlug,
   roles,
 } from "./apps";
+import { Credentials } from "./Credentials";
+import {
+  isSettingsPage,
+  settingsLabels,
+  type SettingsPage,
+} from "./ProfileMenu";
 import { ProjectAccess } from "./ProjectAccess";
 import { ProjectDirectory } from "./ProjectDirectory";
 import { ProjectNavigation, projectSection } from "./ProjectNavigation";
 import { CliPairing } from "./ProjectOperations";
 import { sectionLabels, type Section } from "./release-navigation";
+import { UserSettings } from "./UserSettings";
 import { CopyField, Panel, WorkspaceSkeleton } from "./WorkspaceUI";
 
 export type ProjectSearch = {
@@ -40,6 +48,7 @@ export type ProjectSearch = {
   tab?: string;
   invite?: string;
   pair?: string;
+  settings?: string;
 };
 
 function NewProject({
@@ -158,11 +167,13 @@ function ProjectIdentity({ app, accountId }: { app: App; accountId?: string }) {
 }
 
 export function Projects({
+  principal,
   children,
   shared,
   search,
   go,
 }: {
+  principal?: ConsolePrincipal;
   children: (app: App, view: Section) => ReactNode;
   shared: boolean;
   search: ProjectSearch;
@@ -206,6 +217,10 @@ export function Projects({
       toast.error("Could not save your pinned project.");
     }
   }
+  const settings =
+    search.settings === "credentials" || isSettingsPage(search.settings)
+      ? search.settings
+      : undefined;
   const requested = search.app;
   const selected = requested
     ? (registry?.apps.find((app) => app.slug === requested) ??
@@ -221,6 +236,15 @@ export function Projects({
     setNotice("");
     setCreating(false);
     setDialog(undefined);
+  }
+  function openSettings(page?: SettingsPage | "credentials") {
+    reset();
+    go({
+      account: accountId,
+      app: selected?.slug,
+      tab: section?.id,
+      settings: page,
+    });
   }
   function select(app: App, tab?: Section) {
     reset();
@@ -299,7 +323,10 @@ export function Projects({
         registry={registry}
         loading={projects.isPending}
         selected={selected}
-        section={section?.id}
+        section={settings ? undefined : section?.id}
+        principal={principal}
+        openSettings={openSettings}
+        showCredentials={settings === "credentials"}
         shared={shared}
         busy={busy}
         select={select}
@@ -319,10 +346,7 @@ export function Projects({
           reset();
           setDialog("organization");
         }}
-        appleTeam={() => {
-          reset();
-          setDialog("team");
-        }}
+        credentials={() => openSettings("credentials")}
       />
       <SidebarInset className="min-w-0 min-h-0 overflow-hidden bg-muted/40">
         <header className="flex h-14 shrink-0 items-center gap-3 border-b bg-card px-4 text-sm">
@@ -333,15 +357,25 @@ export function Projects({
             <>
               {" "}
               <span className="min-w-0 truncate text-muted-foreground">
-                {selected?.name ?? organization}
+                {settings === "credentials"
+                  ? organization
+                  : settings
+                    ? "Personal settings"
+                    : (selected?.name ?? organization)}
               </span>
               <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
               <h1 className="shrink-0 font-semibold">
-                {section ? sectionLabels[section.id] : "All projects"}
+                {settings === "credentials"
+                  ? "Credentials"
+                  : settings
+                    ? settingsLabels[settings]
+                    : section
+                      ? sectionLabels[section.id]
+                      : "All projects"}
               </h1>
             </>
           )}
-          {selected && (
+          {selected && !settings && (
             <>
               <Button
                 variant="ghost"
@@ -366,7 +400,12 @@ export function Projects({
           )}
         </header>
         <div
-          key={JSON.stringify([accountId, selected?.id, section?.id])}
+          key={JSON.stringify([
+            accountId,
+            selected?.id,
+            section?.id,
+            !!settings,
+          ])}
           className="min-h-0 flex-1 overflow-y-auto"
         >
           <div className="mx-auto flex w-full max-w-6xl min-w-0 flex-col gap-4 p-4 text-sm md:p-6">
@@ -402,117 +441,149 @@ export function Projects({
             )}
             {registry && (
               <>
-                {search.pair && <CliPairing />}
-                {(!selected || invitation) && (
+                {settings === "credentials" ? (
+                  canCreate && activeAccount ? (
+                    <Credentials
+                      registry={registry}
+                      projectId={selected?.id}
+                      editTeam={() => {
+                        reset();
+                        setDialog("team");
+                      }}
+                    />
+                  ) : (
+                    <p role="alert">
+                      Only organization admins can manage credentials.
+                    </p>
+                  )
+                ) : settings ? (
+                  <UserSettings
+                    registry={registry}
+                    page={settings}
+                    navigate={openSettings}
+                    project={selected?.name}
+                  />
+                ) : (
                   <>
-                    {invitation && !linkedInvite && (
-                      <p role="alert" className="text-muted-foreground">
-                        This invitation is unavailable. It may have expired or
-                        belong to another account.
+                    {search.pair && <CliPairing />}
+                    {(!selected || invitation) && (
+                      <>
+                        {invitation && !linkedInvite && (
+                          <p role="alert" className="text-muted-foreground">
+                            This invitation is unavailable. It may have expired
+                            or belong to another account.
+                          </p>
+                        )}
+                        {invitations.map((item) => (
+                          <div
+                            key={item.id}
+                            className={cn(
+                              "flex flex-wrap items-center gap-3 rounded-xl border bg-card p-4",
+                              item.id === invitation && "border-primary/60",
+                            )}
+                          >
+                            <Mail
+                              aria-hidden
+                              className="size-4 text-muted-foreground"
+                            />
+                            <div className="min-w-0 flex-1 basis-48">
+                              <p
+                                id={`invitation-${item.id}`}
+                                className="break-words font-medium"
+                              >
+                                Join {item.name} as {roles[item.role].label}
+                              </p>
+                              <p className="text-xs text-muted-foreground">
+                                {roles[item.role].scope} Expires{" "}
+                                {new Date(item.expiresAt).toLocaleDateString(
+                                  "en",
+                                  {
+                                    dateStyle: "medium",
+                                  },
+                                )}
+                                .
+                              </p>
+                            </div>
+                            <Button
+                              className="max-lg:h-11"
+                              disabled={busy}
+                              aria-describedby={`invitation-${item.id}`}
+                              onClick={() =>
+                                mutation.mutate({
+                                  action: "accept",
+                                  invitationId: item.id,
+                                })
+                              }
+                            >
+                              Accept invitation
+                            </Button>
+                          </div>
+                        ))}
+                        {mutation.variables?.action === "accept" && error && (
+                          <p role="alert" className="text-destructive">
+                            {error}
+                          </p>
+                        )}
+                      </>
+                    )}
+                    {notice && <p role="status">{notice}</p>}
+                    {requested !== undefined && !selected && (
+                      <p role="alert">
+                        This project is unavailable. Choose a project you have
+                        access to.
                       </p>
                     )}
-                    {invitations.map((item) => (
-                      <div
-                        key={item.id}
-                        className={cn(
-                          "flex flex-wrap items-center gap-3 rounded-xl border bg-card p-4",
-                          item.id === invitation && "border-primary/60",
-                        )}
+                    {!selected && (
+                      <ProjectDirectory
+                        registry={registry}
+                        pinned={pinned}
+                        pin={pin}
+                        busy={busy}
+                        select={select}
+                        create={() => {
+                          reset();
+                          setCreating(true);
+                        }}
+                      />
+                    )}
+                    {selected && section && (
+                      <section
+                        key={JSON.stringify([
+                          userId,
+                          selected.id,
+                          selected.role,
+                          section.id,
+                        ])}
+                        aria-label="Selected project"
+                        className="flex min-w-0 flex-col gap-5"
                       >
-                        <Mail
-                          aria-hidden
-                          className="size-4 text-muted-foreground"
-                        />
-                        <div className="min-w-0 flex-1 basis-48">
-                          <p
-                            id={`invitation-${item.id}`}
-                            className="break-words font-medium"
-                          >
-                            Join {item.name} as {roles[item.role].label}
-                          </p>
-                          <p className="text-xs text-muted-foreground">
-                            {roles[item.role].scope} Expires{" "}
-                            {new Date(item.expiresAt).toLocaleDateString("en", {
-                              dateStyle: "medium",
-                            })}
-                            .
-                          </p>
-                        </div>
-                        <Button
-                          className="max-lg:h-11"
-                          disabled={busy}
-                          aria-describedby={`invitation-${item.id}`}
-                          onClick={() =>
-                            mutation.mutate({
-                              action: "accept",
-                              invitationId: item.id,
-                            })
-                          }
-                        >
-                          Accept invitation
-                        </Button>
-                      </div>
-                    ))}
-                    {mutation.variables?.action === "accept" && error && (
-                      <p role="alert" className="text-destructive">
-                        {error}
-                      </p>
+                        {section.id === "cli" ? (
+                          <>
+                            <ProjectIdentity
+                              app={selected}
+                              accountId={accountId}
+                            />
+                            {!search.pair && <CliPairing />}
+                          </>
+                        ) : section.id === "members" &&
+                          selected.role === "admin" ? (
+                          <ProjectAccess
+                            accountId={accountId}
+                            app={selected}
+                            userId={userId}
+                            pending={busy}
+                            error={creating || dialog ? undefined : error}
+                            save={(action, done) =>
+                              mutation.mutate(action, { onSuccess: done })
+                            }
+                            reset={mutation.reset}
+                          />
+                        ) : (
+                          children(selected, section.id)
+                        )}
+                      </section>
                     )}
                   </>
-                )}
-                {notice && <p role="status">{notice}</p>}
-                {requested !== undefined && !selected && (
-                  <p role="alert">
-                    This project is unavailable. Choose a project you have
-                    access to.
-                  </p>
-                )}
-                {!selected && (
-                  <ProjectDirectory
-                    registry={registry}
-                    pinned={pinned}
-                    pin={pin}
-                    busy={busy}
-                    select={select}
-                    create={() => {
-                      reset();
-                      setCreating(true);
-                    }}
-                  />
-                )}
-                {selected && section && (
-                  <section
-                    key={JSON.stringify([
-                      userId,
-                      selected.id,
-                      selected.role,
-                      section.id,
-                    ])}
-                    aria-label="Selected project"
-                    className="flex min-w-0 flex-col gap-5"
-                  >
-                    {section.id === "cli" ? (
-                      <>
-                        <ProjectIdentity app={selected} accountId={accountId} />
-                        {!search.pair && <CliPairing />}
-                      </>
-                    ) : section.id === "members" &&
-                      selected.role === "admin" ? (
-                      <ProjectAccess
-                        accountId={accountId}
-                        app={selected}
-                        userId={userId}
-                        pending={busy}
-                        error={creating || dialog ? undefined : error}
-                        save={(action, done) =>
-                          mutation.mutate(action, { onSuccess: done })
-                        }
-                        reset={mutation.reset}
-                      />
-                    ) : (
-                      children(selected, section.id)
-                    )}
-                  </section>
                 )}
                 {dialog &&
                   ((dialog === "organization" && registry.canCreateAccount) ||

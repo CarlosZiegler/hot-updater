@@ -15,6 +15,11 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 
 import { type App, type Registry, inviteUrl, projectSlug } from "./apps";
 import { Projects, type ProjectSearch } from "./Projects";
+vi.mock("./Credentials", () => ({
+  Credentials: ({ editTeam }: { editTeam: () => void }) => (
+    <button onClick={editTeam}>Edit Apple team</button>
+  ),
+}));
 vi.mock("@/components/ThemeProvider", () => ({
   useTheme: () => ({ theme: "dark", setTheme: vi.fn() }),
 }));
@@ -78,6 +83,28 @@ function mount({
 } = {}) {
   window.history.replaceState(null, "", `/projects${search}`);
   const request = vi.fn(async (_url: string, options: RequestInit) => {
+    if (_url === "/api/auth/profile")
+      return Response.json({
+        user: {
+          name: "Robin",
+          email: "robin@example.com",
+          image: null,
+          joined: 1700000000000,
+        },
+        methods: [{ provider: "github", linked: true, removable: false }],
+        sessions: [
+          {
+            id: "current",
+            current: true,
+            agent: "Firefox",
+            created: 1700000000000,
+            expires: 1900000000000,
+          },
+        ],
+      });
+    if (_url === "/api/auth/mcp") return Response.json({ connections: [] });
+    if (_url === "/api/auth/second-factor")
+      return Response.json({ enabled: false, recovered: false });
     if (options.method === "POST") return Response.json(result);
     return Response.json(registry, { status });
   });
@@ -91,6 +118,7 @@ function mount({
         <SidebarProvider>
           <Projects
             shared={false}
+            principal={{ name: "Robin", email: "robin@example.com" }}
             key={params.account}
             search={params}
             go={(next) => {
@@ -449,8 +477,9 @@ it("keeps the Apple team on the selected organization and allows clearing it", a
     accounts: [{ id: "a", name: "Demo", appleTeamId: "ABCDEFGHI1" }],
   };
   const request = mount({ search: "?account=a", registry, result: registry });
+  fireEvent.click(await screen.findByRole("button", { name: "Credentials" }));
   fireEvent.click(
-    await screen.findByRole("button", { name: "Apple Developer" }),
+    await screen.findByRole("button", { name: "Edit Apple team" }),
   );
   fireEvent.change(screen.getByDisplayValue("ABCDEFGHI1"), {
     target: { value: "" },
@@ -545,4 +574,43 @@ it("shows workspace counts and project icons across layouts without repeating ro
   fireEvent.click(screen.getByLabelText("List view"));
   fireEvent.click(screen.getByRole("button", { name: "Open North" }));
   expect(window.location.search).toBe("?app=north");
+});
+
+it("opens personal settings from the avatar and returns to the selected project view", async () => {
+  mount({ search: "?app=atlas&tab=activity" });
+  await screen.findByLabelText("Project operation");
+  const trigger = screen.getByRole("button", { name: "Account settings" });
+  fireEvent.click(trigger);
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Profile" }));
+  expect(
+    ((await screen.findByLabelText("Display name")) as HTMLInputElement).value,
+  ).toBe("Robin");
+  expect((screen.getByLabelText("Email") as HTMLInputElement).readOnly).toBe(
+    true,
+  );
+  expect(screen.queryByLabelText("Project operation")).toBeNull();
+  fireEvent.click(screen.getByRole("tab", { name: "Security" }));
+  await screen.findByText("GitHub");
+  await screen.findByRole("button", { name: "Set up authenticator" });
+  expect(screen.queryByText("Google")).toBeNull();
+  expect(screen.queryByText("Disconnect")).toBeNull();
+  fireEvent.click(screen.getByRole("tab", { name: "Sessions" }));
+  await screen.findByText("This browser");
+  fireEvent.click(screen.getByRole("tab", { name: "MCP" }));
+  await screen.findByText("No active connections.");
+  fireEvent.click(screen.getByRole("button", { name: "Back to Atlas" }));
+  expect(
+    (await screen.findByLabelText("Project operation")).getAttribute(
+      "data-view",
+    ),
+  ).toBe("activity");
+});
+it("does not grant credential access from the URL to a non-admin", async () => {
+  const request = mount({
+    registry: { ...initial, canCreate: false },
+    search: "?settings=credentials",
+  });
+  await screen.findByText("Only organization admins can manage credentials.");
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText("Edit Apple team")).toBeNull();
 });

@@ -10,7 +10,14 @@ import { SidebarProvider } from "@/components/ui/sidebar";
 export const Route = createFileRoute("/projects")({
   validateSearch: (raw: Record<string, unknown>): ProjectSearch => {
     const search: ProjectSearch = {};
-    for (const key of ["account", "app", "tab", "pair", "invite"] as const) {
+    for (const key of [
+      "account",
+      "app",
+      "tab",
+      "pair",
+      "invite",
+      "settings",
+    ] as const) {
       if (Object.hasOwn(raw, key) && raw[key] != null)
         search[key] = String(raw[key]);
     }
@@ -35,6 +42,7 @@ function ProjectsRoute() {
         key={search.account}
         search={search}
         shared={owner}
+        principal={access.principal}
         go={(next, replace) => void navigate({ search: next, replace })}
       >
         {(app, view) => <ProjectOperations app={app} view={view} />}

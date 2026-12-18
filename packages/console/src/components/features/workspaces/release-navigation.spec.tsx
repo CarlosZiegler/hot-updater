@@ -89,7 +89,7 @@ function mount(entry: string) {
         directory={vi.fn()}
         account={vi.fn()}
         createAccount={vi.fn()}
-        appleTeam={vi.fn()}
+        credentials={vi.fn()}
       />
     ),
   });

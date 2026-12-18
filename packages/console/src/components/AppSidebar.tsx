@@ -38,7 +38,11 @@ import {
 import { forgetKeptIosDevice } from "@/lib/ios-devices-api";
 import { consolePathFromRouter } from "@/lib/native-builds";
 
-import type { ConsoleWorkspace } from "../index";
+import type { ConsolePrincipal, ConsoleWorkspace } from "../index";
+import {
+  ProfileMenu,
+  type SettingsPage,
+} from "./features/workspaces/ProfileMenu";
 
 type NavigationItem = {
   readonly label: string;
@@ -60,9 +64,11 @@ export function ConsoleBrand() {
 }
 
 export function AppSidebar({
+  principal,
   canSignOut = false,
   workspace,
 }: {
+  principal?: ConsolePrincipal;
   canSignOut?: boolean;
   workspace?: ConsoleWorkspace;
 }) {
@@ -274,15 +280,27 @@ export function AppSidebar({
         ) : null}
       </SidebarContent>
 
-      <ConsoleFooter canSignOut={canSignOut} currentPath={currentPath} />
+      <ConsoleFooter
+        principal={principal}
+        openSettings={(settings) => {
+          const query = new URLSearchParams({ ...destination, settings });
+          window.location.assign("/projects?" + query);
+        }}
+        canSignOut={canSignOut}
+        currentPath={currentPath}
+      />
     </Sidebar>
   );
 }
 
 export function ConsoleFooter({
+  principal,
+  openSettings,
   canSignOut,
   currentPath,
 }: {
+  principal?: ConsolePrincipal;
+  openSettings?: (page: SettingsPage) => void;
   canSignOut: boolean;
   currentPath: string;
 }) {
@@ -312,33 +330,42 @@ export function ConsoleFooter({
 
   return (
     <SidebarFooter>
-      <SidebarMenu>
-        {canSignOut ? (
+      {principal && openSettings ? (
+        <ProfileMenu
+          principal={principal}
+          openSettings={openSettings}
+          signingOut={signingOut}
+          signOut={() => void signOut()}
+        />
+      ) : (
+        <SidebarMenu>
+          {canSignOut ? (
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                disabled={signingOut}
+                onClick={() => void signOut()}
+                tooltip="Sign out"
+              >
+                <LogOut />
+                <span>{signingOut ? "Signing out…" : "Sign out"}</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          ) : null}
           <SidebarMenuItem>
             <SidebarMenuButton
-              disabled={signingOut}
-              onClick={() => void signOut()}
-              tooltip="Sign out"
+              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+              tooltip={theme === "dark" ? "Light mode" : "Dark mode"}
             >
-              <LogOut />
-              <span>{signingOut ? "Signing out…" : "Sign out"}</span>
+              {theme === "dark" ? (
+                <Sun className="h-4 w-4" />
+              ) : (
+                <Moon className="h-4 w-4" />
+              )}
+              <span>{theme === "dark" ? "Light mode" : "Dark mode"}</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
-        ) : null}
-        <SidebarMenuItem>
-          <SidebarMenuButton
-            onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-            tooltip={theme === "dark" ? "Light mode" : "Dark mode"}
-          >
-            {theme === "dark" ? (
-              <Sun className="h-4 w-4" />
-            ) : (
-              <Moon className="h-4 w-4" />
-            )}
-            <span>{theme === "dark" ? "Light mode" : "Dark mode"}</span>
-          </SidebarMenuButton>
-        </SidebarMenuItem>
-      </SidebarMenu>
+        </SidebarMenu>
+      )}
       {/* The Console's license asks a hosted service to keep this notice. */}
       <a
         href="https://hot-updater.dev"

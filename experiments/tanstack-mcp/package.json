@@ -1,6 +1,6 @@
 {
   "name": "@experiments/tanstack-mcp",
-  "description": "Read-only MCP tools for local Hot Updater snapshots",
+  "description": "Read-only MCP tools for Hot Updater projects and offline snapshots",
   "private": true,
   "engines": {
     "node": "^22.23.4 || ^24.22.1 || >=26.12.1"

@@ -20,9 +20,11 @@ import { z } from "zod";
 
 import { runApple, selectProject } from "./apple-host.ts";
 import type { AppleCommand } from "./apple.ts";
+import { McpError, runMcp } from "./mcp-live.ts";
 
 const usage = `Usage: hu <command>
   login | logout | organizations list
+  mcp login|status|serve|logout [profile]
   projects list [--account <id>]
   projects create <slug> [--name <display-name>] [--account <id>]
   projects link <slug> [--account <id>]
@@ -535,8 +537,7 @@ async function projectList(
 }
 
 export async function runHu(args: string[], host: Runtime = runtime()) {
-  const options = parse(args);
-  const { command } = options;
+  const options = args[0] === "mcp" ? null : parse(args);
   const dir = join(host.home, ".config/hu");
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const stat = lstatSync(dir);
@@ -546,6 +547,8 @@ export async function runHu(args: string[], host: Runtime = runtime()) {
   const origin = existsSync(path)
     ? z.strictObject({ origin: originSchema }).parse(read(path)).origin
     : defaultOrigin;
+  if (!options) return runMcp(args.slice(1), dir, origin, host);
+  const { command } = options;
   const file = join(dir, "session.json");
   if (command === "login") return login(host, origin, file);
   if (!existsSync(file)) throw new HuError("Run hu login first.");
@@ -642,10 +645,11 @@ if (
   if (!args.length || args.includes("--help")) console.log(usage);
   else
     try {
-      console.log(JSON.stringify(await runHu(args), null, 2));
+      const output = await runHu(args);
+      if (output !== undefined) console.log(JSON.stringify(output, null, 2));
     } catch (error) {
       console.error(
-        error instanceof HuError
+        error instanceof HuError || error instanceof McpError
           ? error.message
           : "Check the command and local project configuration. Verify remote state before retrying a release.",
       );
