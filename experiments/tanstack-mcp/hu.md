@@ -1,12 +1,34 @@
 # hu workspace CLI
 
-Run `node ~/.local/share/hu-workspace-preview/src/hu.ts --help` with the
-experiment's dependencies installed. On a supported Node version, the
-following shell function provides the short command from any working tree.
+## Install hu
+
+On macOS or Linux, check `command -v hu` and `hu --help` first. If you already
+have the workspace CLI with the MCP commands, skip installation. For a fresh
+install, use Git, Node.js 24.22.1 and pnpm 11.6.0. The CLI lives in this fork.
 
 ```sh
-hu() { node "$HOME/.local/share/hu-workspace-preview/src/hu.ts" "$@"; }
+export PATH="$HOME/.local/bin:$PATH"
+(
+  set -e
+  dir="$HOME/.local/share/hot-updater-tools"
+  mkdir -p "$HOME/.local/share"
+  git clone --filter=blob:none --sparse --single-branch --branch zietec \
+    https://github.com/CarlosZiegler/hot-updater.git "$dir"
+  cd "$dir"
+  git sparse-checkout set experiments/tanstack-mcp
+  cd experiments/tanstack-mcp
+  pnpm install --frozen-lockfile
+  pnpm run setup
+  "$HOME/.local/bin/hu" --help
+)
 ```
+
+Already have this fork? Run `pnpm install --frozen-lockfile` and `pnpm run setup`
+in `experiments/tanstack-mcp`. Keep that directory and the Node installation
+in place. The executable remembers both paths and refuses to replace a
+different file. If needed, add `export PATH="$HOME/.local/bin:$PATH"` to
+your shell profile. Check that `command -v hu` prints the intended file.
+Remove any older alias or function that shadows it.
 
 ## Connect an MCP client
 
@@ -24,10 +46,22 @@ Global includes all organizations you can access on this host. Both scopes
 follow your current permissions, including new access during the connection.
 The browser requires confirmation before granting any of these scopes.
 
-Configure the client to start the local stdio process. Use an executable
-path if `hu` is a shell function or is missing from the client's PATH.
-For example, use the absolute path to Node as the command and prepend
-the absolute path to `src/hu.ts` to the arguments.
+Register one client from your project directory. These commands use the
+installed executable, so the client does not need your shell profile.
+If you installed elsewhere, substitute the executable path.
+
+```sh
+# Codex
+codex mcp add hot-updater -- "$HOME/.local/bin/hu" mcp serve
+```
+
+```sh
+# Claude Code
+claude mcp add --transport stdio --scope local hot-updater -- "$HOME/.local/bin/hu" mcp serve
+```
+
+For clients that use JSON, use this entry when `hu` is on the client's PATH.
+Otherwise replace `hu` with the full path printed by the installer.
 
 ```json
 {
@@ -62,17 +96,27 @@ To use the separate snapshot tools, follow the [offline setup](README.md#run-loc
 
 ## Pair and choose a project
 
+Only use this login for workspace commands. MCP has its own login above.
+Check the host before signing in. The default is `https://updates-console.zietec.dev`.
+To use another trusted host, set `~/.config/hu/config.json` to an object such
+as `{"origin":"https://console.example.com"}`. Use a bare HTTPS origin.
+A project cannot override it.
+
 ```sh
 hu login
 hu organizations list
 hu projects list
-hu projects create atlas --name "Atlas"
+```
+
+From your app directory, substitute an existing project slug for `atlas`.
+Skip the link command if the directory is already linked.
+
+```sh
 hu projects link atlas
 hu builds
 hu submissions
 hu logs
 hu credentials
-hu env pull --environment preview
 ```
 
 Open the printed HTTPS URL, enter the eight characters shown by
@@ -83,16 +127,13 @@ locally after three minutes. The CLI saves an approved session in
 eight hours and replaces the previous pairing on approval. Use `hu logout`
 to request revocation and remove the local session.
 
-The default console is `https://updates-console.zietec.dev`. A different
-trusted host requires `~/.config/hu/config.json` containing
-`{"origin":"https://console.example.com"}`. Use a bare HTTPS origin. A
-project cannot override it. Both organization owners and admins can create
-projects. To work with another organization, copy its account ID from
-`hu organizations list` and use the same ID for each command.
+To create a new project as an owner or admin, run
+`hu projects create atlas --name "Atlas"` with your own slug and name.
+To work with another organization, copy its account ID from
+`hu organizations list` and replace `org-two` below.
 
 ```sh
 hu projects list --account org-two
-hu projects create atlas --name "Atlas" --account org-two
 hu projects link atlas --account org-two
 ```
 
@@ -106,7 +147,7 @@ The account ID identifies the console organization. Apple release credentials
 remain in the local adapter.
 Builds, submissions and logs show the history the host has recorded. An
 activity entry can confirm a request without confirming completion at Apple.
-Credential output contains labels only. Pull writes only public
+Credential output contains labels only. `hu env pull --environment preview` writes only public
 `EXPO_PUBLIC_*` entries to `.env.<environment>.local`. Development is the
 default. Pull rejects duplicate keys, multiline values and unsafe quoting or
 expansion characters. Neither link nor pull overwrites a file.

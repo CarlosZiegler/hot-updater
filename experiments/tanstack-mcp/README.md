@@ -2,14 +2,14 @@
 
 This standalone experiment uses [TanStack AI's stdio server](https://tanstack.com/ai/latest/docs/mcp/server-stdio). It has two explicit modes.
 
-- [Live connection](hu.md#connect-an-mcp-client) uses `hu mcp login` and `hu mcp serve` to read an approved project, organization or all accessible organizations on a managed console. Each call checks the grant. An MCP client never gets the token.
-- Offline snapshot uses `node src/index.ts /absolute/path/to/snapshot.json`. The host chooses the file at startup. This mode needs no account and never contacts the console.
+- [Install hu](hu.md#install-hu) for the [live connection](hu.md#connect-an-mcp-client). Use `hu mcp login` and `hu mcp serve` to read an approved project, organization or all accessible organizations on a managed console. Each call checks the grant. An MCP client never gets the token.
+- Offline snapshot uses `node src/index.ts example.json`. The host chooses the file at startup. This mode needs no account and never contacts the console.
 
 Neither mode gives tools access to a shell, a file picker, app store credentials or deployment commands.
 
 ## Run locally
 
-Use the repository's Node and pnpm versions. Run these commands in this directory. The private example has its own lockfile so it can run without installing or building the monorepo.
+Use Node.js 24.22.1 and pnpm 11.6.0. Run these commands in this directory. The private example has its own lockfile so it can run without installing or building the monorepo.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -122,8 +122,8 @@ Raw captures can include signed URLs, paths and device details. Keep them privat
 
 ## Import finished EAS store builds
 
-Run the first command inside the linked app directory. Point CLI to the
-absolute path of this experiment's src/cli.ts. The operator assigns the name
+Run the first command inside the linked app directory. The example uses the
+[default install path](hu.md#install-hu). Adjust `CLI` if installed elsewhere. The operator assigns the name
 and checks the active EAS project before capture. The parser refuses mixed
 projects, duplicate IDs, unfinished builds and non-store archives. A finished
 build carries no evidence of submission, review or availability.
@@ -131,6 +131,7 @@ build carries no evidence of submission, review or availability.
 ```sh
 umask 077
 set -o pipefail
+CLI="$HOME/.local/share/hot-updater-tools/experiments/tanstack-mcp/src/cli.ts"
 eas build:list --non-interactive --json --status finished --distribution store --limit 10 |
   node "$CLI" import-eas --as-of "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --app Demo - > demo.json
 node "$CLI" projects demo.json
@@ -165,15 +166,22 @@ node src/cli.ts apple builds --app Demo --limit 5
 node src/cli.ts apple uploads --app Demo
 node src/cli.ts apple submissions --app Demo
 node src/cli.ts apple testflight --app Demo
+node src/cli.ts apple metadata validate --app Demo
+node src/cli.ts apple metadata plan --app Demo
+```
+
+The following actions can trigger builds, upload binaries, invite testers or
+change metadata. Run only the specific command you intend to authorize.
+
+```sh
 node src/cli.ts apple build --app Demo --submit
 node src/cli.ts apple submit --app Demo --build 12 --verify
 node src/cli.ts apple distribute --app Demo --build 12 --group "$INTERNAL_GROUP_ID"
-node src/cli.ts apple metadata validate --app Demo
-node src/cli.ts apple metadata plan --app Demo
 node src/cli.ts apple metadata push --app Demo
 ```
 
-The `hu-preview` launcher accepts the same arguments as `node src/cli.ts`.
+Run these snapshot and Apple commands from this experiment directory.
+The workspace CLI has a separate [command reference](hu.md).
 Status shows the configured version, expected build, latest Apple build,
 upload attempts, review submissions and TestFlight groups. An upload record
 can exist before Apple receives an IPA. Inspect pending files before deciding
