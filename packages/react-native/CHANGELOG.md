@@ -1,5 +1,55 @@
 # @hot-updater/react-native
 
+## 1.2.12
+
+### Patch Changes
+
+- e06e10f: `native-build import` no longer fails with `AMBIGUOUS_FINGERPRINT` when a library in the app, such as BouncyCastle, contains SHA-256 strings of its own. The native SDK now marks the fingerprint it compiles into the app, on Android and iOS, and import reads the marked one. Rebuild the native app with this version for import to find it; a build from an earlier version is read as before.
+- aa0f330: `native-build import` no longer fails with `AMBIGUOUS_MIN_BUNDLE_ID`, or on iOS takes the wrong ID, when a library in the app contains UUIDv7 strings of its own. The native SDK now marks the MIN_BUNDLE_ID it compiles into the app, on Android and iOS, and import reads the marked one. Rebuild the native app with this version for import to find it; a build from an earlier version is read as before.
+- Updated dependencies [e06e10f]
+- Updated dependencies [aa0f330]
+  - @hot-updater/protocol@1.2.12
+  - @hot-updater/plugin-insights@1.2.12
+  - @hot-updater/plugin-remote-config@1.2.12
+
+## 1.2.11
+
+### Patch Changes
+
+- dd2d1a5: iOS no longer waits for the system's download daemon (`nsurlsessiond`) on the main thread while the app launches. Hot Updater created its background `URLSession` there, so the app stayed on its launch screen until the daemon answered. It now creates that session on another thread.
+- @hot-updater/protocol@1.2.11
+  - @hot-updater/plugin-insights@1.2.11
+  - @hot-updater/plugin-remote-config@1.2.11
+
+## 1.2.10
+
+### Patch Changes
+
+- ab31395: Support React Native 0.89 apps, which build iOS with Swift Package Manager by default. `hot-updater native-build ios` runs `react-native spm update` for them instead of `pod install`, and `@hot-updater/react-native` declares its Swift package name in `swiftpmConfig`.
+- @hot-updater/plugin-insights@1.2.10
+  - @hot-updater/plugin-remote-config@1.2.10
+  - @hot-updater/protocol@1.2.10
+
+## 1.2.9
+
+### Patch Changes
+
+- 65353a2: Fix concurrency and state-machine edge cases verified with TLA-ts model checking:
+  - **`@hot-updater/plugin-core`:**
+    - Preserve commit-time root version checks for read-only transactions that perform rooted `findMany` range scans so concurrent writes trigger a rerun instead of returning torn snapshots.
+    - Ensure `flush()` and `beforeRead()` follow up with a full compaction when overlapping a weaker non-forced, single-group, or earlier-snapshot compaction.
+  - **`@hot-updater/plugin-remote-config`:**
+    - Partition in-flight fetches by device context so switching channel or cohort mid-fetch starts a fresh request instead of joining a stale context's request, and guard `fetched` / `lastFetchStatus` against out-of-order responses.
+  - **`@hot-updater/react-native`:**
+    - Key `stageBundle` in-flight deduplication and session-installed guards by `(bundleId, channel, releaseId)`, guard `clearInflightUpdate` by promise identity, and prevent pre-reset installs from overwriting `resetChannel()` state.
+    - Serialize per-partition Release Catalog cache updates with monotonic `(sequence, generation)` guards so late older responses never regress the persistent cache, and clear cached entries when the server returns `404` with `x-hot-updater-catalog: none`.
+    - Prevent `startForegroundTimeout` from firing `onTimeout` more than once across background/foreground transitions.
+
+- Updated dependencies [65353a2]
+  - @hot-updater/plugin-remote-config@1.2.9
+  - @hot-updater/plugin-insights@1.2.9
+  - @hot-updater/protocol@1.2.9
+
 ## 1.2.8
 
 ### Patch Changes

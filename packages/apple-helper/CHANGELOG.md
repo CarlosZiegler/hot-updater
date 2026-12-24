@@ -1,5 +1,42 @@
 # @hot-updater/apple-helper
 
+## 1.2.12
+
+### Patch Changes
+
+- Updated dependencies [e06e10f]
+- Updated dependencies [aa0f330]
+  - @hot-updater/protocol@1.2.12
+  - @hot-updater/cli-tools@1.2.12
+  - @hot-updater/plugin-core@1.2.12
+
+## 1.2.11
+
+### Patch Changes
+
+- @hot-updater/cli-tools@1.2.11
+  - @hot-updater/protocol@1.2.11
+  - @hot-updater/plugin-core@1.2.11
+
+## 1.2.10
+
+### Patch Changes
+
+- ab31395: Support React Native 0.89 apps, which build iOS with Swift Package Manager by default. `hot-updater native-build ios` runs `react-native spm update` for them instead of `pod install`, and `@hot-updater/react-native` declares its Swift package name in `swiftpmConfig`.
+- Updated dependencies [ab31395]
+  - @hot-updater/plugin-core@1.2.10
+  - @hot-updater/cli-tools@1.2.10
+  - @hot-updater/protocol@1.2.10
+
+## 1.2.9
+
+### Patch Changes
+
+- Updated dependencies [65353a2]
+  - @hot-updater/plugin-core@1.2.9
+  - @hot-updater/cli-tools@1.2.9
+  - @hot-updater/protocol@1.2.9
+
 ## 1.2.8
 
 ### Patch Changes

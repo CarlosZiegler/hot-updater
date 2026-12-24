@@ -1,5 +1,35 @@
 # @hot-updater/expo
 
+## 1.2.12
+
+### Patch Changes
+
+- @hot-updater/cli-tools@1.2.12
+  - @hot-updater/plugin-core@1.2.12
+
+## 1.2.11
+
+### Patch Changes
+
+- @hot-updater/cli-tools@1.2.11
+  - @hot-updater/plugin-core@1.2.11
+
+## 1.2.10
+
+### Patch Changes
+
+- Updated dependencies [ab31395]
+  - @hot-updater/plugin-core@1.2.10
+  - @hot-updater/cli-tools@1.2.10
+
+## 1.2.9
+
+### Patch Changes
+
+- Updated dependencies [65353a2]
+  - @hot-updater/plugin-core@1.2.9
+  - @hot-updater/cli-tools@1.2.9
+
 ## 1.2.8
 
 ### Patch Changes

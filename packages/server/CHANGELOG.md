@@ -1,5 +1,49 @@
 # @hot-updater/server
 
+## 1.2.12
+
+### Patch Changes
+
+- Updated dependencies [e06e10f]
+- Updated dependencies [aa0f330]
+  - @hot-updater/protocol@1.2.12
+  - @hot-updater/plugin-insights@1.2.12
+  - @hot-updater/plugin-core@1.2.12
+  - @hot-updater/plugin-remote-config@1.2.12
+  - @hot-updater/plugin-api-keys@1.2.12
+
+## 1.2.11
+
+### Patch Changes
+
+- @hot-updater/protocol@1.2.11
+  - @hot-updater/plugin-api-keys@1.2.11
+  - @hot-updater/plugin-insights@1.2.11
+  - @hot-updater/plugin-core@1.2.11
+  - @hot-updater/plugin-remote-config@1.2.11
+
+## 1.2.10
+
+### Patch Changes
+
+- Updated dependencies [ab31395]
+  - @hot-updater/plugin-core@1.2.10
+  - @hot-updater/plugin-api-keys@1.2.10
+  - @hot-updater/plugin-insights@1.2.10
+  - @hot-updater/plugin-remote-config@1.2.10
+  - @hot-updater/protocol@1.2.10
+
+## 1.2.9
+
+### Patch Changes
+
+- Updated dependencies [65353a2]
+  - @hot-updater/plugin-core@1.2.9
+  - @hot-updater/plugin-remote-config@1.2.9
+  - @hot-updater/plugin-api-keys@1.2.9
+  - @hot-updater/plugin-insights@1.2.9
+  - @hot-updater/protocol@1.2.9
+
 ## 1.2.8
 
 ### Patch Changes

@@ -1,5 +1,64 @@
 # hot-updater
 
+## 1.2.12
+
+### Patch Changes
+
+- e06e10f: `native-build import` no longer fails with `AMBIGUOUS_FINGERPRINT` when a library in the app, such as BouncyCastle, contains SHA-256 strings of its own. The native SDK now marks the fingerprint it compiles into the app, on Android and iOS, and import reads the marked one. Rebuild the native app with this version for import to find it; a build from an earlier version is read as before.
+- aa0f330: `native-build import` no longer fails with `AMBIGUOUS_MIN_BUNDLE_ID`, or on iOS takes the wrong ID, when a library in the app contains UUIDv7 strings of its own. The native SDK now marks the MIN_BUNDLE_ID it compiles into the app, on Android and iOS, and import reads the marked one. Rebuild the native app with this version for import to find it; a build from an earlier version is read as before.
+- Updated dependencies [e06e10f]
+- Updated dependencies [aa0f330]
+  - @hot-updater/protocol@1.2.12
+  - @hot-updater/android-helper@1.2.12
+  - @hot-updater/apple-helper@1.2.12
+  - @hot-updater/cli-tools@1.2.12
+  - @hot-updater/console@1.2.12
+  - @hot-updater/server@1.2.12
+  - @hot-updater/plugin-core@1.2.12
+  - @hot-updater/bsdiff@1.2.12
+
+## 1.2.11
+
+### Patch Changes
+
+- @hot-updater/android-helper@1.2.11
+  - @hot-updater/apple-helper@1.2.11
+  - @hot-updater/bsdiff@1.2.11
+  - @hot-updater/cli-tools@1.2.11
+  - @hot-updater/console@1.2.11
+  - @hot-updater/protocol@1.2.11
+  - @hot-updater/server@1.2.11
+  - @hot-updater/plugin-core@1.2.11
+
+## 1.2.10
+
+### Patch Changes
+
+- ab31395: Support React Native 0.89 apps, which build iOS with Swift Package Manager by default. `hot-updater native-build ios` runs `react-native spm update` for them instead of `pod install`, and `@hot-updater/react-native` declares its Swift package name in `swiftpmConfig`.
+- Updated dependencies [ab31395]
+  - @hot-updater/apple-helper@1.2.10
+  - @hot-updater/plugin-core@1.2.10
+  - @hot-updater/android-helper@1.2.10
+  - @hot-updater/cli-tools@1.2.10
+  - @hot-updater/console@1.2.10
+  - @hot-updater/server@1.2.10
+  - @hot-updater/bsdiff@1.2.10
+  - @hot-updater/protocol@1.2.10
+
+## 1.2.9
+
+### Patch Changes
+
+- Updated dependencies [65353a2]
+  - @hot-updater/plugin-core@1.2.9
+  - @hot-updater/android-helper@1.2.9
+  - @hot-updater/apple-helper@1.2.9
+  - @hot-updater/cli-tools@1.2.9
+  - @hot-updater/console@1.2.9
+  - @hot-updater/server@1.2.9
+  - @hot-updater/bsdiff@1.2.9
+  - @hot-updater/protocol@1.2.9
+
 ## 1.2.8
 
 ### Patch Changes
