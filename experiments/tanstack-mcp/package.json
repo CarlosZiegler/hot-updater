@@ -14,7 +14,7 @@
     "test:type": "tsc6 --noEmit"
   },
   "dependencies": {
-    "@hot-updater/protocol": "1.2.12",
+    "@hot-updater/protocol": "1.2.13",
     "@modelcontextprotocol/server": "2.5.0",
     "@tanstack/ai": "1.13.1",
     "@tanstack/ai-mcp": "1.4.0",

@@ -2,4 +2,4 @@ packages:
   - "."
 minimumReleaseAgeStrict: true
 minimumReleaseAgeExclude:
-  - '@hot-updater/protocol@1.2.12'
+  - '@hot-updater/protocol@1.2.13'
