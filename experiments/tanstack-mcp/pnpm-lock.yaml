@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@hot-updater/protocol':
-        specifier: 1.2.13
-        version: 1.2.13
+        specifier: 1.3.0
+        version: 1.3.0
       '@modelcontextprotocol/server':
         specifier: 2.5.0
         version: 2.5.0
@@ -50,8 +50,8 @@ packages:
   '@cfworker/json-schema@4.1.8':
     resolution: {integrity: sha512-VwbbNDbsYFimYnp9xSdm37HwWj8EAomlWWdPB37wzxUF6CREMB5jXvJB2+/EwLiOVmbyotefzWekLWCwVhMM8Q==}
 
-  '@hot-updater/protocol@1.2.13':
-    resolution: {integrity: sha512-J1p1O1zLEC3j1fkHfJ22aJ7hZmJy39Ho91ZCu4/vIAt1Ca0IvzU/718lShy9m6vPzqOrfJNhU1o9rbnUoQzqfg==}
+  '@hot-updater/protocol@1.3.0':
+    resolution: {integrity: sha512-frYKPOftAM0zd/AHZEGQS+Ui4xTzvwyCxLI6zt9ym7kR27jvV4PQyfUsFt6xLtn2sSHILSAVt3ZrELfz20m9oQ==}
 
   '@jridgewell/sourcemap-codec@1.6.0':
     resolution: {integrity: sha512-T7jf+5zgsZHwNJ4lvQ7/aezbyk0nNX+zJVWpmHA7VYsEx7a7qr5Rg5IbtJFqkgze5Y2sruq1RUY8Q837Od7iFw==}
@@ -591,7 +591,7 @@ snapshots:
 
   '@cfworker/json-schema@4.1.8': {}
 
-  '@hot-updater/protocol@1.2.13': {}
+  '@hot-updater/protocol@1.3.0': {}
 
   '@jridgewell/sourcemap-codec@1.6.0': {}
 
