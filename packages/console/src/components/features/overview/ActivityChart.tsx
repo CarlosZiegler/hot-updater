@@ -9,12 +9,7 @@ import {
   linePathD,
 } from "@/components/ui/bklit/line-path";
 import { useElementSize } from "@/components/ui/bklit/use-element-size";
-
-type DailyActivity = {
-  readonly date: Date;
-  readonly builds: number;
-  readonly submissions: number;
-};
+import type { DailyBuildActivity } from "@/lib/build-overview";
 
 const dateLabel = new Intl.DateTimeFormat("en", {
   timeZone: "UTC",
@@ -60,7 +55,7 @@ export function ActivityChart({
   buildsOnly = false,
 }: {
   readonly buildsOnly?: boolean;
-  readonly data: readonly DailyActivity[];
+  readonly data: readonly DailyBuildActivity[];
 }) {
   if (data.length === 0) return null;
   return <ActivityPlot data={data} buildsOnly={buildsOnly} />;
@@ -70,7 +65,7 @@ function ActivityPlot({
   data,
   buildsOnly,
 }: {
-  readonly data: readonly DailyActivity[];
+  readonly data: readonly DailyBuildActivity[];
   readonly buildsOnly: boolean;
 }) {
   const visibleSeries = buildsOnly ? series.slice(0, 1) : series;
@@ -107,7 +102,7 @@ function ActivityPlot({
   const path = {
     curve: curveMonotoneX,
     x: (day: (typeof points)[number]) => day.x,
-    y: (day: DailyActivity) => y(day.builds),
+    y: (day: DailyBuildActivity) => y(day.builds),
   };
   const selectDay = (event: PointerEvent<HTMLDivElement>) => {
     const bounds = event.currentTarget.getBoundingClientRect();
@@ -132,7 +127,7 @@ function ActivityPlot({
         aria-valuemin={0}
         aria-valuemax={last}
         aria-valuenow={index}
-        aria-valuetext={`${fullDate.format(point.date)} UTC, builds ${counts.format(point.builds)}${buildsOnly ? "" : `, submitted ${counts.format(point.submissions)}`}`}
+        aria-valuetext={`${fullDate.format(point.startMs)} UTC, builds ${counts.format(point.builds)}${buildsOnly ? "" : `, submitted ${counts.format(point.submissions)}`}`}
         className="relative h-48 w-full cursor-crosshair touch-pan-y rounded-md outline-none select-none focus-visible:ring-2 focus-visible:ring-ring sm:h-56"
         onPointerMove={selectDay}
         onPointerDown={selectDay}
@@ -199,7 +194,7 @@ function ActivityPlot({
                 y={height - 4}
                 textAnchor={i === last && last > 0 ? "end" : "middle"}
               >
-                {dateLabel.format(data[i].date)}
+                {dateLabel.format(data[i].startMs)}
               </text>
             ))}
             <path
@@ -254,7 +249,7 @@ function ActivityPlot({
             }}
           >
             <span className="font-medium">
-              {fullDate.format(point.date)} UTC
+              {fullDate.format(point.startMs)} UTC
             </span>
             {visibleSeries.map((item) => (
               <span

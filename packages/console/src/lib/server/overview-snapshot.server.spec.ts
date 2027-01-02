@@ -20,8 +20,8 @@ it("sorts imported builds and drops private fields and unverified submissions", 
     { ...row, url: "private", submitted: "testflight" },
     { ...row, created: 2 },
   ]);
-  expect(data.rows.map((r) => r.created)).toEqual([2, 1]);
-  expect(data.rows[1]?.submitted).toBeNull();
+  expect(data.builds.map((build) => build.createdAtMs)).toEqual([2, 1]);
+  expect(data.builds[1]?.submittedTo).toBeNull();
   expect(JSON.stringify(data)).not.toContain("private");
 });
 it("refuses oversized or inconsistent snapshots", () => {
@@ -32,7 +32,7 @@ it("refuses oversized or inconsistent snapshots", () => {
   ])
     expect(() => read([{ ...row, ...bad }])).toThrow();
   expect(() => read(Array(101).fill(row))).toThrow();
-  expect(read([]).rows).toEqual([]);
+  expect(read([]).builds).toEqual([]);
 });
 
 it("only returns release summary fields and rejects unsafe values", () => {

@@ -1,5 +1,24 @@
 # @hot-updater/plugin-insights
 
+## 1.3.0
+
+### Patch Changes
+
+- Updated dependencies [fd519a4]
+  - @hot-updater/protocol@1.3.0
+
+## 1.2.15
+
+### Patch Changes
+
+- @hot-updater/protocol@1.2.15
+
+## 1.2.14
+
+### Patch Changes
+
+- @hot-updater/protocol@1.2.14
+
 ## 1.2.13
 
 ### Patch Changes

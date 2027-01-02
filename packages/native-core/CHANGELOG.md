@@ -1,5 +1,30 @@
 # @hot-updater/native-core
 
+## 1.3.0
+
+### Minor Changes
+
+- fd519a4: Compress bsdiff patches with Brotli (`bsdiff-brotli`, 4 MB sliding window `lgwin=22`, `quality=11`) instead of bzip2, cutting patch decompression time 5–7x on a single thread while shrinking incremental OTA patch transfer sizes by ~20% and keeping mobile decoder memory low.
+  - `@hot-updater/bsdiff`: Drop `bzip2` from `hdiff.wasm` (shrinking the WASM binary from ~122 KB to ~23 KB), tune bsdiff diff-extension and suffix-search tie-breaking for Hermes bytecode incremental OTAs while staying 100% standard `ENDSLEY/BSDIFF43`, and compress patches with Brotli (`lgwin=22`, `quality=11`).
+  - `hot-updater` & `@hot-updater/server`: Publish single-format `.bsdiff.br` patches and serve `"bsdiff-brotli"` for `.bsdiff.br` rows while continuing to serve `"bsdiff"` for existing `.bsdiff` patches with no database schema migration.
+  - `@hot-updater/native-core` & `@hot-updater/react-native`: Decompress `"bsdiff-brotli"` patches using the existing Android (`BrotliInputStream`) and Apple (`COMPRESSION_BROTLI`) decoders while keeping legacy `"bsdiff"` (bzip2) support and full-file fallback intact. Older v1.2 native binaries ignore `"bsdiff-brotli"` and fall back cleanly to downloading the full JS bundle.
+
+  Based on the native decompression prototype and benchmarks by @HealGaren (#2173).
+
+- ead3f20: Support Nitro UI 0.8.0+ official OTA hooks (`OTABundleProvider`, `OTAAssetRegistry`, `UncaughtErrorReporter`, `appInitializer`, `activityInitializer`, and full-surface static framework bundling with `"ota": { "enabled": true }`) and publish `@hot-updater/nitro-ui` publicly.
+
+## 1.2.15
+
+### Patch Changes
+
+- 7dd51e4: An install that downloads more than 100 files asks for their URLs in up to four requests at a time instead of one after another, on Android and iOS.
+- af0cc9d: Preparing the files an install already has does less work for each, on Android and iOS. With 40 files or more, progress in that step is reported 20 to 30 times instead of once per file. The index of built-in files is written at most once per install, and Android opens each APK at most once for all the files it copies.
+- 6692959: Keep install reports in the downloading phase during deferred file URL fallback requests, check cancellation after acquiring an Android files-request permit, and ensure unbatched Android APK streams always close their `ZipFile`.
+- 7dd51e4: An install that downloads nothing but the patch of the JS bundle asks for the whole bundle's URL only when the patch cannot be used, on Android and iOS.
+- d2c6eaa: An install hashes each file it keeps once, on Android and iOS. A file it copies from an installed bundle, takes from the app, or patches is checked once, when it is staged. Android no longer hashes the whole bundle again after moving it into place.
+
+## 1.2.14
+
 ## 1.2.13
 
 ## 1.2.12

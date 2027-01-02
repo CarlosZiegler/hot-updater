@@ -1,5 +1,44 @@
 # @hot-updater/nitro-ui
 
+## 1.3.0
+
+### Minor Changes
+
+- 5239975: Add OTA source map generation (`sourcemap: true`) with `.map` archive exclusion, automatic and explicit SVG embedded manifest validation (`embeddedManifest` / `HOT_UPDATER_NITRO_EMBEDDED_MANIFEST`), and opt-in manual launch confirmation (`manualLaunchConfirmation` + `confirmLaunch()`).
+- ead3f20: Support Nitro UI 0.8.0+ official OTA hooks (`OTABundleProvider`, `OTAAssetRegistry`, `UncaughtErrorReporter`, `appInitializer`, `activityInitializer`, and full-surface static framework bundling with `"ota": { "enabled": true }`) and publish `@hot-updater/nitro-ui` publicly.
+
+### Patch Changes
+
+- Updated dependencies [fd519a4]
+- Updated dependencies [ead3f20]
+  - @hot-updater/native-core@1.3.0
+  - @hot-updater/protocol@1.3.0
+  - @hot-updater/plugin-insights@1.3.0
+  - @hot-updater/plugin-remote-config@1.3.0
+
+## 1.2.15
+
+### Patch Changes
+
+- Updated dependencies [7dd51e4]
+- Updated dependencies [af0cc9d]
+- Updated dependencies [6692959]
+- Updated dependencies [7dd51e4]
+- Updated dependencies [d2c6eaa]
+  - @hot-updater/native-core@1.2.15
+  - @hot-updater/protocol@1.2.15
+  - @hot-updater/plugin-insights@1.2.15
+  - @hot-updater/plugin-remote-config@1.2.15
+
+## 1.2.14
+
+### Patch Changes
+
+- @hot-updater/native-core@1.2.14
+  - @hot-updater/protocol@1.2.14
+  - @hot-updater/plugin-insights@1.2.14
+  - @hot-updater/plugin-remote-config@1.2.14
+
 ## 1.2.13
 
 ### Patch Changes

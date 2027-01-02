@@ -44,7 +44,7 @@ export function buildDays(builds: Build[]) {
     Math.floor(builds[builds.length - 1].created / day),
   );
   const rows = Array.from({ length: end - start + 1 }, (_, i) => ({
-    date: new Date((start + i) * day),
+    startMs: (start + i) * day,
     builds: 0,
     submissions: 0,
   }));

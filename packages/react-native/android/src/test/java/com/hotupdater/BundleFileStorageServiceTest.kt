@@ -1,9 +1,11 @@
 package com.hotupdater
 
 import android.content.ContextWrapper
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -19,6 +21,8 @@ import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.UnknownHostException
+import java.security.KeyPairGenerator
+import java.security.Signature
 import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -1634,10 +1638,97 @@ class BundleFileStorageServiceTest {
         }
 
     @Test
+    fun `staging many local files reports progress twenty to thirty times`() =
+        runBlocking {
+            for ((files, reports) in listOf(39 to 39, 40 to 20, 59 to 30)) {
+                val root = temporaryFolder.newFolder("staging-progress-$files")
+                val builtIn = (listOf("index.android.bundle") + (1 until files).map { "assets/$it.png" }).associateWith { "content" }
+                val hash = sha256(root, "content")
+                val manifest = manifestJson("target", builtIn.mapValues { hash })
+                val downloads = MappingDownloadService(mapOf("https://example.com/manifest.json" to manifest))
+                val service = createService(root, downloadService = downloads, builtInAssetResolver = MappingBuiltInAssetResolver(builtIn))
+                val progress = CopyOnWriteArrayList<UpdateProgressPayload>()
+
+                service.updateBundle(
+                    "target",
+                    "https://example.com/manifest.json",
+                    sha256(root, manifest),
+                    builtIn.mapValues { (path, _) -> ChangedAssetDescriptor("https://example.com/$path", hash) },
+                ) { progress.add(it) }
+
+                // The manifest's own download also ends at 0.15, so the first report is left out.
+                val staging = progress.map { it.progress }.filter { it > 0.15 && it < 0.2 }
+                assertEquals("$files files", reports - 1, staging.size)
+                assertEquals(staging.sorted(), staging)
+                assertEquals("content", File(bundleStoreDir(root), "target/assets/${files - 1}.png").readText())
+            }
+        }
+
+    @Test
+    fun `an install copies built-in files in one batch that ends before the downloads`() =
+        runBlocking {
+            val manifestUrl = "https://example.com/manifest.json"
+            for (copyFails in listOf(false, true)) {
+                val root = temporaryFolder.newFolder()
+                val hashes = mapOf("assets/image.png" to "image", "index.android.bundle" to "new").mapValues { sha256(root, it.value) }
+                val manifest = manifestJson("target", hashes)
+                val events = CopyOnWriteArrayList<String>()
+                val builtIn =
+                    object : BuiltInAssetResolver {
+                        override fun copyIfMatches(
+                            assetPath: String,
+                            expectedHash: String,
+                            destination: File,
+                        ): Boolean {
+                            events += "copy"
+                            check(!copyFails) { "unreadable" }
+                            return MappingBuiltInAssetResolver(mapOf("assets/image.png" to "image"))
+                                .copyIfMatches(assetPath, expectedHash, destination)
+                        }
+
+                        override fun beginBatch() {
+                            events += "begin"
+                        }
+
+                        override fun endBatch() {
+                            events += "end"
+                        }
+                    }
+                val resolver =
+                    RecordingArtifactFileResolver {
+                        events += "ask"
+                        "https://example.com/$it"
+                    }
+
+                val downloads =
+                    MappingDownloadService(mapOf(manifestUrl to manifest, "https://example.com/index.android.bundle" to "new"))
+
+                val result =
+                    runCatching {
+                        createService(root, downloadService = downloads, builtInAssetResolver = builtIn).updateBundle(
+                            "target",
+                            manifestUrl,
+                            sha256(root, manifest),
+                            emptyMap(),
+                            fileResolver = resolver,
+                        ) {}
+                    }
+
+                assertEquals("$result", copyFails, result.isFailure)
+                assertEquals(
+                    // The install ends the batch again when it is over, which does nothing.
+                    if (copyFails) listOf("begin", "copy", "end") else listOf("begin", "copy", "copy", "end", "ask", "end"),
+                    events,
+                )
+            }
+        }
+
+    @Test
     fun `manifest driven install downloads original when matching current asset is corrupt`() =
         runBlocking {
             val rootDir = temporaryFolder.newFolder("corrupt-current-asset")
             val preferences = InMemoryPreferencesService()
+            writeMetadata(rootDir, BundleMetadata(isolationKey = TEST_ISOLATION_KEY, stableBundleId = "active-bundle"))
             val targetContent = "verified-target-bundle"
             val targetHash = sha256(rootDir, targetContent)
             val activeDir = createBundleDir(rootDir, "active-bundle")
@@ -2494,6 +2585,39 @@ class BundleFileStorageServiceTest {
         }
 
     @Test
+    fun `the running bundle's manifest picks the files to copy`() =
+        runBlocking {
+            val root = temporaryFolder.newFolder("candidates")
+            val target = mapOf("index.android.bundle" to "bundle-2", "assets/same.png" to "same")
+            val hashes = target.mapValues { sha256(root, it.value) }
+            val manifest = manifestJson("target", hashes, byteSizes = target.mapValues { it.value.length.toLong() })
+            val current = createBundleDir(root, "current")
+            // Holds the target's bytes, so a copy of it would pass: only the
+            // manifest beside it tells it apart.
+            target.forEach { (path, content) -> writeFile(current, path, content) }
+            writeFile(current, "manifest.json", manifestJson("current", hashes + ("index.android.bundle" to sha256(root, "bundle-1"))))
+            writeMetadata(root, BundleMetadata(isolationKey = TEST_ISOLATION_KEY, stableBundleId = "current"))
+            val downloads =
+                MappingDownloadService(
+                    mapOf(
+                        "https://example.com/manifest.json" to manifest,
+                        "https://example.com/index.android.bundle" to "bundle-2",
+                    ),
+                )
+            val service = createService(root, downloadService = downloads, builtInAssetResolver = MappingBuiltInAssetResolver(emptyMap()))
+
+            service.updateBundle(
+                "target",
+                "https://example.com/manifest.json",
+                sha256(root, manifest),
+                hashes.mapValues { (path, hash) -> ChangedAssetDescriptor("https://example.com/$path", hash) },
+            ) {}
+
+            assertEquals(listOf("https://example.com/manifest.json", "https://example.com/index.android.bundle"), downloads.calls)
+            assertEquals("same", File(bundleStoreDir(root), "target/assets/same.png").readText())
+        }
+
+    @Test
     fun `independent downloads overlap with at most sixteen active requests`() =
         runBlocking {
             val root = temporaryFolder.newFolder("parallel-originals")
@@ -2836,7 +2960,7 @@ class BundleFileStorageServiceTest {
                 progressCallback = {},
             )
 
-            assertEquals(listOf(100, 50), resolver.requests.map { it.size })
+            assertEquals(listOf(50, 100), resolver.requests.map { it.size }.sorted())
             assertEquals(changed.keys, resolver.requests.flatten().toSet())
             assertEquals(
                 setOf(MANIFEST_URL) + changed.keys.map { "https://cdn.example.com/$it" },
@@ -2845,6 +2969,101 @@ class BundleFileStorageServiceTest {
             val targetDir = File(bundleStoreDir(root), "target")
             assertEquals("changed148", File(targetDir, "drawable-mdpi/changed148.png").readText())
             assertEquals("reused3", File(targetDir, "drawable-mdpi/reused3.png").readText())
+        }
+
+    @Test
+    fun `artifact protocol v2 sends four files requests at a time`() =
+        runBlocking {
+            val root = temporaryFolder.newFolder("artifact-files-together")
+            val contents =
+                mapOf("index.android.bundle" to "bundle") +
+                    (0 until 549).associate { "drawable-mdpi/changed$it.png" to "changed$it" }
+            val manifest = manifestJson(bundleId = "target", assets = contents.mapValues { sha256(root, it.value) })
+            val fourOpen = CountDownLatch(4)
+            val open = AtomicInteger()
+            val mostOpen = AtomicInteger()
+            val resolver =
+                object : ArtifactFileResolver {
+                    override suspend fun resolve(paths: List<String>): Map<String, ResolvedArtifactFile> {
+                        mostOpen.accumulateAndGet(open.incrementAndGet(), ::maxOf)
+                        fourOpen.countDown()
+                        check(withContext(Dispatchers.IO) { fourOpen.await(5, TimeUnit.SECONDS) }) { "requests are not concurrent" }
+                        // Leaves time for a fifth request to open.
+                        delay(50)
+                        open.decrementAndGet()
+                        return paths.associateWith { ResolvedArtifactFile("https://cdn.example.com/$it", null) }
+                    }
+                }
+
+            createService(
+                root,
+                downloadService =
+                    BinaryMappingDownloadService(
+                        mapOf(MANIFEST_URL to manifest.toByteArray()) +
+                            contents.mapKeys { "https://cdn.example.com/${it.key}" }.mapValues { it.value.toByteArray() },
+                    ),
+                builtInAssetResolver = MappingBuiltInAssetResolver(emptyMap()),
+            ).updateBundle(
+                bundleId = "target",
+                manifestUrl = MANIFEST_URL,
+                manifestFileHash = sha256(root, manifest),
+                assets = emptyMap(),
+                fileResolver = resolver,
+                progressCallback = {},
+            )
+
+            assertEquals(4, mostOpen.get())
+            assertEquals("changed548", File(File(bundleStoreDir(root), "target"), "drawable-mdpi/changed548.png").readText())
+        }
+
+    @Test
+    fun `artifact protocol v2 sends no more files requests after one fails`() =
+        runBlocking {
+            val assets =
+                (0 until 599).associate { "drawable-mdpi/changed$it.png" to "a".repeat(64) } +
+                    ("index.android.bundle" to "b".repeat(64))
+            val manifest = manifestJson(bundleId = "target", assets = assets)
+            // The first request fails with an error, or answers a URL no download can use.
+            for (badUrl in listOf(null, "file:///tmp/payload")) {
+                val root = temporaryFolder.newFolder()
+                val requests = AtomicInteger()
+                val fourOpen = CountDownLatch(4)
+                val resolver =
+                    object : ArtifactFileResolver {
+                        override suspend fun resolve(paths: List<String>): Map<String, ResolvedArtifactFile> {
+                            val isFirst = requests.incrementAndGet() == 1
+                            fourOpen.countDown()
+                            withContext(Dispatchers.IO) { fourOpen.await(5, TimeUnit.SECONDS) }
+                            if (isFirst && badUrl == null) throw java.io.IOException("offline")
+                            if (!isFirst) delay(200)
+                            return paths.associateWith {
+                                ResolvedArtifactFile(if (isFirst) badUrl!! else "https://cdn.example.com/$it", null)
+                            }
+                        }
+                    }
+                val downloads = BinaryMappingDownloadService(mapOf(MANIFEST_URL to manifest.toByteArray()))
+
+                val failure =
+                    runCatching {
+                        createService(
+                            root,
+                            downloadService = downloads,
+                            builtInAssetResolver = MappingBuiltInAssetResolver(emptyMap()),
+                        ).updateBundle(
+                            bundleId = "target",
+                            manifestUrl = MANIFEST_URL,
+                            manifestFileHash = sha256(root, manifest),
+                            assets = emptyMap(),
+                            fileResolver = resolver,
+                            progressCallback = {},
+                        )
+                    }.exceptionOrNull()
+
+                val reason = if (badUrl == null) UpdateFailureReason.NETWORK else UpdateFailureReason.INVALID_RESPONSE
+                assertEquals("$failure", reason, (failure as HotUpdaterException).failure?.reason)
+                assertEquals(4, requests.get())
+                assertEquals(listOf(MANIFEST_URL), downloads.calls)
+            }
         }
 
     @Test
@@ -3512,6 +3731,109 @@ class BundleFileStorageServiceTest {
         }
 
     @Test
+    fun `an install with only a patch to download asks for a URL only when the patch cannot be used`() =
+        runBlocking {
+            val image = "drawable-mdpi/a.png"
+            val bundle = "index.android.bundle"
+            val patched = UpdateBundleResult(BundleDelivery.PATCH, patchFallback = false)
+            val fellBack = UpdateBundleResult(BundleDelivery.MANIFEST, patchFallback = true)
+            val notTried = UpdateBundleResult(BundleDelivery.MANIFEST, patchFallback = false)
+
+            suspend fun requests(
+                delivery: UpdateBundleResult,
+                otherFiles: Map<String, String> = emptyMap(),
+            ): List<List<String>> {
+                val update = PatchUpdate(temporaryFolder.newFolder())
+                val resolver = RecordingArtifactFileResolver { ASKED_URL + it }
+                val result =
+                    update.run(
+                        servedPatch = update.patchBytes.takeIf { delivery != fellBack },
+                        patchBaseBundleId = if (delivery == notTried) "other" else "base-bundle",
+                        resolver = resolver,
+                        otherFiles = otherFiles,
+                    )
+                assertEquals(delivery, result.getOrThrow())
+                if (delivery == patched && otherFiles.isEmpty()) assertEquals(listOf(MANIFEST_URL, PATCH_URL), update.downloads.calls)
+                for ((path, content) in otherFiles + (bundle to PATCHED_CONTENT)) {
+                    assertEquals(content, File(bundleStoreDir(update.root), "target/$path").readText())
+                }
+                return resolver.requests
+            }
+
+            assertEquals(emptyList<List<String>>(), requests(patched))
+            assertEquals(listOf(listOf(bundle)), requests(fellBack))
+            assertEquals(listOf(listOf(bundle)), requests(notTried))
+            // Another file needs a request anyway, so the bundle's URL comes with it.
+            for (delivery in listOf(patched, fellBack)) {
+                assertEquals(listOf(listOf(image, bundle)), requests(delivery, mapOf(image to "new a")))
+            }
+        }
+
+    @Test
+    fun `a file patched from the built-in bundle has its URL asked for only when the patch cannot be used`() =
+        runBlocking {
+            for ((packagedContent, isPatchServed) in listOf(BASE_CONTENT to true, BASE_CONTENT to false, "another build" to true)) {
+                val update = BuiltInPatchUpdate(temporaryFolder.newFolder())
+                val resolver = RecordingArtifactFileResolver { BUNDLE_URL }
+
+                update.run(packagedContent, resolver = resolver, isPatchServed = isPatchServed)
+
+                val isPatched = packagedContent == BASE_CONTENT && isPatchServed
+                assertEquals(if (isPatched) emptyList() else listOf(listOf("index.android.bundle")), resolver.requests)
+                assertEquals(PATCHED_CONTENT, File(bundleStoreDir(update.root), "target/index.android.bundle").readText())
+            }
+        }
+
+    @Test
+    fun `a files request that fails after a patch reports the request, not the patch`() =
+        runBlocking {
+            val update = PatchUpdate(temporaryFolder.newFolder("ask-fails"))
+            val resolver =
+                object : ArtifactFileResolver {
+                    override suspend fun resolve(paths: List<String>): Map<String, ResolvedArtifactFile> =
+                        throw HttpStatusException(500, "Internal Server Error")
+                }
+
+            val progress = CopyOnWriteArrayList<UpdateProgressPayload>()
+
+            val result = update.run(servedPatch = null, resolver = resolver) { progress.add(it) }
+
+            val failure = result.exceptionOrNull() as HotUpdaterException
+            assertEquals(UpdateFailure.http(500).copy(resource = UpdateFailureResource.FILE), failure.failure)
+            assertEquals(listOf(MANIFEST_URL, PATCH_URL), update.downloads.calls)
+            assertEquals(
+                "failed",
+                progress
+                    .last()
+                    .details
+                    ?.files
+                    ?.single()
+                    ?.status,
+            )
+        }
+
+    @Test
+    fun `a deferred files request returning an invalid URL after a corrupt patch reports downloading phase`() =
+        runBlocking {
+            val update = PatchUpdate(temporaryFolder.newFolder("ask-invalid-after-corrupt-patch"))
+            val resolver =
+                object : ArtifactFileResolver {
+                    override suspend fun resolve(paths: List<String>): Map<String, ResolvedArtifactFile> =
+                        paths.associateWith { ResolvedArtifactFile("file:///tmp/payload", null) }
+                }
+
+            val result = update.run(servedPatch = "not a bsdiff patch".toByteArray(), resolver = resolver)
+
+            val failure = result.exceptionOrNull() as HotUpdaterException
+            assertEquals(UpdateFailureReason.INVALID_RESPONSE, failure.failure?.reason)
+            assertEquals(UpdateFailureResource.FILE, failure.failure?.resource)
+            val report = JSONObject(createService(update.root).getLastInstallReport()!!)
+            val error = report.getJSONObject("error")
+            assertEquals("downloading", error.getString("phase"))
+            assertEquals("INVALID_RESPONSE", error.getString("code"))
+        }
+
+    @Test
     fun `a patch that cannot produce its file falls back to the file`() =
         runBlocking {
             val corruptPatch = PatchUpdate(temporaryFolder.newFolder("patch-fallback-corrupt"))
@@ -3553,6 +3875,56 @@ class BundleFileStorageServiceTest {
                 otherBase.run(servedPatch = otherBase.patchBytes, patchBaseBundleId = "other-bundle").getOrThrow(),
             )
             assertEquals(listOf(MANIFEST_URL, BUNDLE_URL), otherBase.downloads.calls)
+        }
+
+    @Test
+    fun `a Brotli patch produces its file`() =
+        runBlocking {
+            val update = PatchUpdate(temporaryFolder.newFolder("brotli-patch"))
+            val patch = Base64.getDecoder().decode(BsdiffPatchTest.BROTLI_PATCH_FIXTURE_BASE64)
+
+            val result = update.run(servedPatch = patch, algorithm = "bsdiff-brotli")
+
+            assertEquals(UpdateBundleResult(BundleDelivery.PATCH, patchFallback = false), result.getOrThrow())
+            assertEquals(listOf(MANIFEST_URL, PATCH_URL), update.downloads.calls)
+            assertEquals(PATCHED_CONTENT, File(bundleStoreDir(update.root), "target/index.android.bundle").readText())
+        }
+
+    @Test
+    fun `a Brotli patch that cannot produce its file falls back to the file`() =
+        runBlocking {
+            val brotliPatch = Base64.getDecoder().decode(BsdiffPatchTest.BROTLI_PATCH_FIXTURE_BASE64)
+            val bzip2Patch = Base64.getDecoder().decode(BsdiffPatchTest.BSDIFF_PATCH_FIXTURE_BASE64)
+            // Applies, but its output is not what the manifest names.
+            val otherOutput = Base64.getDecoder().decode(BsdiffPatchTest.OTHER_OUTPUT_BROTLI_PATCH_BASE64)
+            // Each is served with the hash it has, so only applying it finds the fault.
+            for ((name, algorithm, patch) in listOf(
+                Triple("corrupt", "bsdiff-brotli", brotliPatch.copyOf(24) + ByteArray(40) { 0xFF.toByte() }),
+                Triple("truncated", "bsdiff-brotli", brotliPatch.copyOf(brotliPatch.size / 2)),
+                Triple("another-output", "bsdiff-brotli", otherOutput),
+                Triple("bzip2-named-brotli", "bsdiff-brotli", bzip2Patch),
+                Triple("brotli-named-bzip2", "bsdiff", brotliPatch),
+            )) {
+                val update = PatchUpdate(temporaryFolder.newFolder(name))
+                assertEquals(
+                    name,
+                    UpdateBundleResult(BundleDelivery.MANIFEST, patchFallback = true),
+                    update.run(servedPatch = patch, algorithm = algorithm).getOrThrow(),
+                )
+                assertEquals(name, listOf(MANIFEST_URL, PATCH_URL, BUNDLE_URL), update.downloads.calls)
+                assertEquals(name, PATCHED_CONTENT, File(bundleStoreDir(update.root), "target/index.android.bundle").readText())
+            }
+        }
+
+    @Test
+    fun `a patch of an unknown algorithm is never requested`() =
+        runBlocking {
+            val update = PatchUpdate(temporaryFolder.newFolder("unknown-algorithm"))
+
+            val result = update.run(servedPatch = update.patchBytes, algorithm = "bsdiff-unknown")
+
+            assertEquals(UpdateBundleResult(BundleDelivery.MANIFEST, patchFallback = false), result.getOrThrow())
+            assertEquals(listOf(MANIFEST_URL, BUNDLE_URL), update.downloads.calls)
         }
 
     @Test
@@ -3731,6 +4103,8 @@ class BundleFileStorageServiceTest {
         suspend fun run(
             packagedContent: String,
             patchBaseBundleId: String = minBundleId,
+            resolver: ArtifactFileResolver? = null,
+            isPatchServed: Boolean = true,
         ): UpdateBundleResult {
             val targetHash = sha256(root, PATCHED_CONTENT)
             val manifest = manifestJson("target", mapOf("index.android.bundle" to targetHash))
@@ -3741,6 +4115,7 @@ class BundleFileStorageServiceTest {
                         BUNDLE_URL to PATCHED_CONTENT.toByteArray(),
                         PATCH_URL to patchBytes,
                     ),
+                    failures = if (isPatchServed) emptyMap() else mapOf(PATCH_URL to HttpStatusException(404, "Not Found")),
                 )
             val service =
                 createService(
@@ -3751,7 +4126,7 @@ class BundleFileStorageServiceTest {
                 )
             val descriptor =
                 ChangedAssetDescriptor(
-                    fileUrl = BUNDLE_URL,
+                    fileUrl = BUNDLE_URL.takeIf { resolver == null },
                     fileHash = targetHash,
                     patch =
                         BsdiffPatchDescriptor(
@@ -3763,7 +4138,13 @@ class BundleFileStorageServiceTest {
                             patchUrl = PATCH_URL,
                         ),
                 )
-            return service.updateBundle("target", MANIFEST_URL, sha256(root, manifest), mapOf("index.android.bundle" to descriptor)) {}
+            return service.updateBundle(
+                "target",
+                MANIFEST_URL,
+                sha256(root, manifest),
+                mapOf("index.android.bundle" to descriptor),
+                fileResolver = resolver,
+            ) {}
         }
     }
 
@@ -3792,14 +4173,21 @@ class BundleFileStorageServiceTest {
         suspend fun run(
             servedPatch: ByteArray?,
             patchBaseBundleId: String = "base-bundle",
+            algorithm: String = "bsdiff",
+            resolver: ArtifactFileResolver? = null,
+            otherFiles: Map<String, String> = emptyMap(),
+            progressCallback: (UpdateProgressPayload) -> Unit = {},
         ): Result<UpdateBundleResult> {
             val targetHash = sha256(root, PATCHED_CONTENT)
-            val manifest = manifestJson("target", mapOf("index.android.bundle" to targetHash))
+            val manifest =
+                manifestJson("target", mapOf("index.android.bundle" to targetHash) + otherFiles.mapValues { sha256(root, it.value) })
             downloads =
                 BinaryMappingDownloadService(
                     buildMap {
                         put(MANIFEST_URL, manifest.toByteArray())
                         put(BUNDLE_URL, PATCHED_CONTENT.toByteArray())
+                        put(ASKED_URL + "index.android.bundle", PATCHED_CONTENT.toByteArray())
+                        otherFiles.forEach { (path, content) -> put(ASKED_URL + path, content.toByteArray()) }
                         servedPatch?.let { put(PATCH_URL, it) }
                     },
                     failures = if (servedPatch == null) mapOf(PATCH_URL to HttpStatusException(404, "Not Found")) else emptyMap(),
@@ -3813,11 +4201,11 @@ class BundleFileStorageServiceTest {
                 )
             val descriptor =
                 ChangedAssetDescriptor(
-                    fileUrl = BUNDLE_URL,
+                    fileUrl = BUNDLE_URL.takeIf { resolver == null },
                     fileHash = targetHash,
                     patch =
                         BsdiffPatchDescriptor(
-                            algorithm = "bsdiff",
+                            algorithm = algorithm,
                             baseBundleId = patchBaseBundleId,
                             baseFileHash = sha256(root, BASE_CONTENT),
                             patchFileHash = sha256(root, servedPatch ?: ByteArray(0)),
@@ -3825,8 +4213,107 @@ class BundleFileStorageServiceTest {
                         ),
                 )
             return runCatching {
-                service.updateBundle("target", MANIFEST_URL, sha256(root, manifest), mapOf("index.android.bundle" to descriptor)) {}
+                service.updateBundle(
+                    bundleId = "target",
+                    manifestUrl = MANIFEST_URL,
+                    manifestFileHash = sha256(root, manifest),
+                    assets = mapOf("index.android.bundle" to descriptor),
+                    fileResolver = resolver,
+                    progressCallback = progressCallback,
+                )
             }
+        }
+    }
+
+    /** A file needs its own signature, however it got into the new bundle. */
+    @Test
+    fun `a signed app refuses a file with another file's signature`() =
+        runBlocking {
+            for (source in listOf("downloaded", "built in", "current bundle", "patched")) {
+                for (isOwnSignature in listOf(true, false)) {
+                    val name = "$source ${if (isOwnSignature) "own" else "other"}"
+                    val root = temporaryFolder.newFolder(name)
+                    val hash = sha256(root, PATCHED_CONTENT)
+                    val manifest = signedManifestJson(hash, signedHash = if (isOwnSignature) hash else sha256(root, "other"))
+                    val patchBytes = Base64.getDecoder().decode(BsdiffPatchTest.BSDIFF_PATCH_FIXTURE_BASE64)
+                    val preferences = InMemoryPreferencesService()
+                    if (source == "current bundle" || source == "patched") {
+                        val content = if (source == "patched") BASE_CONTENT else PATCHED_CONTENT
+                        val base = createCompleteBundle(root, "base-bundle", content)
+                        writeMetadata(root, BundleMetadata(isolationKey = TEST_ISOLATION_KEY, stagingBundleId = "base-bundle"))
+                        preferences.setItem("HotUpdaterBundleURL", File(base, "index.android.bundle").absolutePath)
+                    }
+                    val patch =
+                        BsdiffPatchDescriptor(
+                            algorithm = "bsdiff",
+                            baseBundleId = "base-bundle",
+                            baseFileHash = sha256(root, BASE_CONTENT),
+                            patchFileHash = sha256(root, patchBytes),
+                            patchUrl = PATCH_URL,
+                        )
+                    val downloads =
+                        BinaryMappingDownloadService(
+                            mapOf(
+                                MANIFEST_URL to manifest.toByteArray(),
+                                BUNDLE_URL to PATCHED_CONTENT.toByteArray(),
+                                PATCH_URL to patchBytes,
+                            ),
+                        )
+                    val service =
+                        createService(
+                            root,
+                            preferences = preferences,
+                            downloadService = downloads,
+                            builtInAssetResolver =
+                                MappingBuiltInAssetResolver(
+                                    if (source == "built in") mapOf("index.android.bundle" to PATCHED_CONTENT) else emptyMap(),
+                                ),
+                            publicKey = signingPublicKey,
+                        )
+
+                    val result =
+                        runCatching {
+                            service.updateBundle(
+                                "target",
+                                MANIFEST_URL,
+                                "sig:" + sign(sha256(root, manifest)),
+                                mapOf(
+                                    "index.android.bundle" to
+                                        ChangedAssetDescriptor(BUNDLE_URL, hash, patch = patch.takeIf { source == "patched" }),
+                                ),
+                            ) {}
+                        }
+
+                    val installed = File(bundleStoreDir(root), "target/index.android.bundle")
+                    if (isOwnSignature) {
+                        result.getOrThrow()
+                        assertEquals(name, PATCHED_CONTENT, installed.readText())
+                        val fileUrl = mapOf("downloaded" to BUNDLE_URL, "patched" to PATCH_URL)[source]
+                        assertEquals(name, listOfNotNull(MANIFEST_URL, fileUrl), downloads.calls)
+                    } else {
+                        val failure = (result.exceptionOrNull() as HotUpdaterException).failure
+                        assertEquals(name, UpdateFailureReason.SIGNATURE, failure?.reason)
+                        assertEquals(name, UpdateFailureResource.FILE, failure?.resource)
+                        assertFalse(name, installed.exists())
+                    }
+                }
+            }
+        }
+
+    @Test
+    fun `recovering an interrupted install still checks each file's signature`() {
+        for (isOwnSignature in listOf(true, false)) {
+            val root = temporaryFolder.newFolder()
+            val interrupted = createCompleteBundle(root, "target", "new")
+            val hash = sha256(root, "new")
+            File(interrupted, "manifest.json").writeText(
+                signedManifestJson(hash, signedHash = if (isOwnSignature) hash else sha256(root, "other")),
+            )
+            createCompleteBundle(root, "target.install-backup", "old", manifestBundleId = "target")
+
+            createService(root, builtInAssetResolver = MappingBuiltInAssetResolver(emptyMap()), publicKey = signingPublicKey)
+
+            assertEquals(if (isOwnSignature) "new" else "old", File(interrupted, "index.android.bundle").readText())
         }
     }
 
@@ -5033,6 +5520,23 @@ class BundleFileStorageServiceTest {
                 archive?.let { put("archive", it) }
             }.toString()
 
+    /** A manifest of the platform bundle alone, whose entry has the signature of [signedHash]. */
+    private fun signedManifestJson(
+        fileHash: String,
+        signedHash: String = fileHash,
+    ): String =
+        JSONObject(manifestJson("target", mapOf("index.android.bundle" to fileHash)))
+            .apply { getJSONObject("assets").getJSONObject("index.android.bundle").put("signature", sign(signedHash)) }
+            .toString()
+
+    /** Signs a file's hash as deploy does. */
+    private fun sign(fileHash: String): String {
+        val signer = Signature.getInstance("SHA256withRSA")
+        signer.initSign(signingKeys.private)
+        signer.update(fileHash.chunked(2).map { it.toInt(16).toByte() }.toByteArray())
+        return Base64.getEncoder().encodeToString(signer.sign())
+    }
+
     private fun archiveJson(
         rootDir: File,
         bytes: ByteArray,
@@ -5070,6 +5574,10 @@ class BundleFileStorageServiceTest {
     }
 
     companion object {
+        private val signingKeys by lazy { KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair() }
+        private val signingPublicKey by lazy {
+            "-----BEGIN PUBLIC KEY-----\n${Base64.getEncoder().encodeToString(signingKeys.public.encoded)}\n-----END PUBLIC KEY-----"
+        }
         private const val TEST_ISOLATION_KEY = "test-isolation-key"
         private const val MIN_BUNDLE_ID = "0190a1b2-c3d4-7000-8000-000000000000"
         private const val NIL_UUID = "00000000-0000-0000-0000-000000000000"
@@ -5086,6 +5594,7 @@ class BundleFileStorageServiceTest {
         private const val BUNDLE_CONTENT = "bundle"
         private const val RETRIED_BUNDLE_CONTENT = "retried-bundle"
         private const val PATCH_URL = "https://example.com/index.android.bundle.bsdiff"
+        private const val ASKED_URL = "https://cdn.example.com/asked/"
 
         // The base and output of BsdiffPatchTest.BSDIFF_PATCH_FIXTURE_BASE64.
         private const val BASE_CONTENT = "console.log(\"base bundle\");\n"

@@ -1,5 +1,5 @@
 import { deliveries, selections, type AppleRelease } from "../apple-release";
-import { overviewLimit, type OverviewBuild } from "../build-overview";
+import { OVERVIEW_BUILD_LIMIT, type OverviewBuild } from "../build-overview";
 
 function label(value: unknown) {
   if (typeof value !== "string" || !/^[a-z0-9._+() -]{1,100}$/i.test(value))
@@ -72,7 +72,7 @@ export function readOverviewSnapshot(json: string) {
   if (
     (source !== "EAS" && source !== "Hot Updater") ||
     !Array.isArray(rows) ||
-    rows.length > overviewLimit
+    rows.length > OVERVIEW_BUILD_LIMIT
   )
     throw new Error("Invalid overview snapshot");
   const captured = timestamp(asOf);
@@ -85,23 +85,25 @@ export function readOverviewSnapshot(json: string) {
       throw new Error("Invalid snapshot build");
     return {
       id: String(index),
-      created: row.created,
+      createdAtMs: row.created,
       version: label(row.version),
       channel: label(row.channel),
       platform,
       artifact,
-      fingerprint: row.fingerprint == null ? null : label(row.fingerprint),
-      key: null,
-      bytes: 0,
-      submitted: null,
-      submittedAt: null,
+      fingerprintHash: row.fingerprint == null ? null : label(row.fingerprint),
+      buildKey: null,
+      byteSize: 0,
+      submittedTo: null,
+      submittedAtMs: null,
+      isSandbox: false,
     };
   });
   return {
     apple: release(apple),
     source: String(source),
-    asOf: captured,
-    rows: builds.sort((a, b) => b.created - a.created),
+    nowMs: captured,
+    nextBuildAtMs: null,
+    builds: builds.sort((a, b) => b.createdAtMs - a.createdAtMs),
   };
 }
 

@@ -9,9 +9,22 @@ private let bundleStorageLog = OSLog(
     category: "BundleStorage"
 )
 
-func hotUpdaterApplyBsdiffPatch(patchPath: String, basePath: String, outputPath: String) -> Bool {
+/// The patches this SDK can apply, by the `algorithm` the server names. Both are
+/// `ENDSLEY/BSDIFF43` and differ in how the blocks after the header are compressed.
+enum BsdiffPatchAlgorithm: String {
+    case bzip2 = "bsdiff"
+    case brotli = "bsdiff-brotli"
+}
+
+func hotUpdaterApplyBsdiffPatch(
+    patchPath: String,
+    basePath: String,
+    outputPath: String,
+    algorithm: BsdiffPatchAlgorithm = .bzip2
+) -> Bool {
     var error: UnsafePointer<CChar>?
-    let applied = HotUpdaterApplyPatch(patchPath, basePath, outputPath, &error)
+    let apply = algorithm == .brotli ? HotUpdaterApplyBrotliPatch : HotUpdaterApplyPatch
+    let applied = apply(patchPath, basePath, outputPath, &error)
     if applied == 0, let error {
         NSLog("[BundleStorage] Failed to apply bsdiff patch: %@", String(cString: error))
     }
@@ -292,6 +305,7 @@ public protocol BundleStorageService {
     func getCachedBundleURL() -> URL?
     func getFallbackBundleURL(bundle: Bundle) -> URL? // Synchronous as it's lightweight
     func prepareLaunch(bundle: Bundle, pendingRecovery: PendingCrashRecovery?) -> LaunchSelection
+    func recoverToEmbedded(failedBundleId: String?) -> LaunchSelection
     /// Settles what the previous process left once per process, before the
     /// first read of the selection: a crash rollback and a launch that never
     /// finished. `prepareLaunch` runs it first; a native update check that runs
@@ -382,6 +396,9 @@ public extension BundleStorageService {
     func isReleaseSelectionCurrent(catalogId _: String, scopeKey _: String, generation _: Int64, catalogHash _: String, channel _: String, selectionContextHash _: String) -> Bool { false }
     func commitReleaseSelection(_: PersistedSelection) -> Bool { false }
     func resetChannelIfSelectionCurrent(catalogId _: String, scopeKey _: String, generation _: Int64, catalogHash _: String, channel _: String, selectionContextHash _: String) -> Result<Bool, Error> { .success(false) }
+    func recoverToEmbedded(failedBundleId _: String?) -> LaunchSelection {
+        LaunchSelection(bundleURL: nil, launchedBundleId: nil, shouldRollbackOnCrash: false)
+    }
 }
 
 /// Whether an update may still start downloads. Once its background time ran
@@ -442,9 +459,15 @@ struct InstallTemporaryDirectory {
 
 class BundleFileStorageService: BundleStorageService {
     private static let maximumSafeByteSize: Int64 = 9_007_199_254_740_991
+    /// How often staging local files reports progress. Each report crosses to
+    /// JavaScript, which can take longer than staging a small file.
+    private static let localStagingProgressSteps = 20
     private static let nilUUID = "00000000-0000-0000-0000-000000000000"
     /// Files downloaded at once when the archive is not used.
     static let parallelFileDownloads = 16
+    /// Files requests sent at once; each has the server read a manifest and
+    /// sign its URLs.
+    static let parallelFilesRequests = 4
     /// What one request costs beyond the first `parallelFileDownloads`, in
     /// bytes: each waits a round trip for a free slot, about 100 ms, which at
     /// 5 MB/s over 16 slots is the time of 32 KiB.
@@ -736,7 +759,7 @@ class BundleFileStorageService: BundleStorageService {
         _ patch: BsdiffPatchDescriptor,
         currentBundleId: String?
     ) -> Bool {
-        guard patch.algorithm == "bsdiff" else { return false }
+        guard BsdiffPatchAlgorithm(rawValue: patch.algorithm) != nil else { return false }
         if let currentBundleId {
             return currentBundleId == patch.baseBundleId
         }
@@ -775,14 +798,18 @@ class BundleFileStorageService: BundleStorageService {
     /// or the built-in bundle. A failure that proves the file or its manifest
     /// entry bad (a hash, size, or signature that fails) is remembered; a
     /// local read failure is not.
+    ///
+    /// `hashVerified` is true when the step that wrote the file already matched
+    /// its bytes against the entry's hash.
     private func verifyStagedAsset(
         atPath path: String,
         asset: ParsedManifestAsset,
+        hashVerified: Bool = false,
         during phase: UpdatePhase,
         resource: UpdateFailureResource
     ) throws {
         do {
-            try verifyManifestAssetFile(atPath: path, asset: asset)
+            try verifyManifestAssetFile(atPath: path, asset: asset, hashVerified: hashVerified)
         } catch {
             if case .signatureVerificationFailed(let cause)? = error as? BundleStorageError, cause.provesFileBad {
                 throw UpdateFailureError.rejectingArtifact(error, during: phase, resource: resource)
@@ -825,6 +852,7 @@ class BundleFileStorageService: BundleStorageService {
         progressHandler: @escaping (UpdateProgressPayload) -> Void
     ) -> Bool {
         guard let patch = changedAsset.patch,
+              let algorithm = BsdiffPatchAlgorithm(rawValue: patch.algorithm),
               isPatchForRunningBundle(patch, currentBundleId: currentBundleId)
         else {
             return false
@@ -860,16 +888,13 @@ class BundleFileStorageService: BundleStorageService {
             assetPath: assetPath
         )
 
+        var patchProducedFile = false
         defer {
             try? self.fileSystem.removeItem(atPath: patchPath)
             if currentBundleId == nil {
                 try? self.fileSystem.removeItem(atPath: sourcePath)
             }
-            if self.fileSystem.fileExists(atPath: destinationPath),
-               !HashUtils.verifyHash(
-                fileURL: URL(fileURLWithPath: destinationPath),
-                expectedHash: expectedHash
-               ) {
+            if !patchProducedFile, self.fileSystem.fileExists(atPath: destinationPath) {
                 try? self.fileSystem.removeItem(atPath: destinationPath)
             }
         }
@@ -879,7 +904,6 @@ class BundleFileStorageService: BundleStorageService {
             files = updatedFiles
         }
 
-        var patchProducedFile = false
         defer {
             if !patchProducedFile { installs.processed(path: assetPath, method: .bsdiff, outcome: .failed) }
         }
@@ -920,7 +944,8 @@ class BundleFileStorageService: BundleStorageService {
             let applied = hotUpdaterApplyBsdiffPatch(
                 patchPath: patchPath,
                 basePath: sourcePath,
-                outputPath: destinationPath
+                outputPath: destinationPath,
+                algorithm: algorithm
             )
             guard applied else {
                 resetDiffProgressFile(
@@ -962,24 +987,40 @@ class BundleFileStorageService: BundleStorageService {
         }
     }
 
+    /// Whether the file at `path`, from a bundle whose manifest lists `listed`
+    /// for it, may hold the bytes of `asset`. Told without reading the file, so
+    /// the copy still has to be checked.
+    private func mayHoldAsset(
+        _ asset: ParsedManifestAsset,
+        atPath path: String,
+        listed: ParsedManifestAsset?
+    ) -> Bool {
+        if let listed, listed.fileHash.caseInsensitiveCompare(asset.fileHash) != .orderedSame { return false }
+        guard let size = fileSystem.regularFileSize(atPath: path) else { return false }
+        return asset.byteSize == nil || asset.byteSize == size
+    }
+
     private func verifyManifestAssetFile(
         atPath path: String,
-        asset: ParsedManifestAsset
+        asset: ParsedManifestAsset,
+        hashVerified: Bool = false
     ) throws {
         if let expectedByteSize = asset.byteSize {
-            let attributes = try fileSystem.attributesOfItem(atPath: path)
-            guard let size = attributes[.size] as? NSNumber,
-                  size.int64Value == expectedByteSize else {
+            let size = try fileSystem.regularFileSize(atPath: path)
+                ?? (fileSystem.attributesOfItem(atPath: path)[.size] as? NSNumber)?.int64Value
+            guard size == expectedByteSize else {
                 throw BundleStorageError.signatureVerificationFailed(.fileHashMismatch)
             }
         }
 
-        guard let actualHash = HashUtils.calculateSHA256(fileURL: URL(fileURLWithPath: path)) else {
-            throw BundleStorageError.signatureVerificationFailed(.fileReadFailed)
-        }
+        if !hashVerified {
+            guard let actualHash = HashUtils.calculateSHA256(fileURL: URL(fileURLWithPath: path)) else {
+                throw BundleStorageError.signatureVerificationFailed(.fileReadFailed)
+            }
 
-        guard actualHash.caseInsensitiveCompare(asset.fileHash) == .orderedSame else {
-            throw BundleStorageError.signatureVerificationFailed(.fileHashMismatch)
+            guard actualHash.caseInsensitiveCompare(asset.fileHash) == .orderedSame else {
+                throw BundleStorageError.signatureVerificationFailed(.fileHashMismatch)
+            }
         }
 
         let publicKey = instance.publicKey()
@@ -2060,13 +2101,19 @@ class BundleFileStorageService: BundleStorageService {
         from url: URL,
         to destination: String,
         retrying: Bool = true,
+        inProcessOnly: Bool = false,
         transfer: (path: String, method: InstallReports.Method)? = nil,
         progressHandler: @escaping (DownloadProgress) -> Void
     ) -> Result<URL, Error> {
         var attempt = 1
         while true {
             let index = transfer.flatMap { installs.beginTransfer(path: $0.path, method: $0.method) }
-            let result = downloadFileOnce(from: url, to: destination, transferIndex: index) { progress in
+            let result = downloadFileOnce(
+                from: url,
+                to: destination,
+                inProcessOnly: inProcessOnly,
+                transferIndex: index
+            ) { progress in
                 if let index {
                     self.installs.received(index, bytes: progress.downloadedBytes, total: progress.totalBytes)
                 }
@@ -2102,6 +2149,7 @@ class BundleFileStorageService: BundleStorageService {
     private func downloadFileOnce(
         from url: URL,
         to destination: String,
+        inProcessOnly: Bool = false,
         transferIndex: Int?,
         progressHandler: @escaping (DownloadProgress) -> Void
     ) -> Result<URL, Error> {
@@ -2119,6 +2167,7 @@ class BundleFileStorageService: BundleStorageService {
         let task = downloadService.downloadFile(
             from: url,
             to: destination,
+            inProcessOnly: inProcessOnly,
             fileSizeHandler: nil,
             progressHandler: progressHandler
         ) { result in
@@ -2646,6 +2695,80 @@ class BundleFileStorageService: BundleStorageService {
         return selection
     }
 
+    /// Forces recovery to the embedded bundle when a host cannot boot the
+    /// selected OTA bundle (for example, a second-hop fallback or a corrupted
+    /// previously verified bundle). Records the failed bundle in crash history,
+    /// clears staged/stable OTA pointers, preserves/records a RECOVERED launch
+    /// report pointing to the built-in bundle, and aligns running state with
+    /// the embedded bundle.
+    func recoverToEmbedded(failedBundleId: String?) -> LaunchSelection {
+        releaseStateLock.lock()
+        defer { releaseStateLock.unlock() }
+        let metadata = loadMetadataOrNull()
+        let previousReport = loadLaunchReport()
+        let crashedId = failedBundleId ?? runningBundleId ?? metadata?.stagingBundleId
+        let crashedReleaseId: String? = {
+            guard let crashedId else { return previousReport?.fromReleaseId }
+            if metadata?.stagingBundleId == crashedId,
+               let transitionRelease = metadata?.pendingSelectionTransition?.toReleaseId {
+                return transitionRelease
+            }
+            if runningSelection?.bundleId == crashedId, let releaseId = runningSelection?.releaseId {
+                return releaseId
+            }
+            return [metadata?.stagingSelection, metadata?.stableSelection]
+                .compactMap { $0 }
+                .first { $0.kind == "BUNDLE" && $0.bundleId == crashedId }?
+                .releaseId
+                ?? previousReport?.fromReleaseId
+        }()
+
+        if let crashedId {
+            recordFailedLaunch(crashedId, unfinishedLaunch: false)
+            if case .success(let storeDir) = bundleStoreDir() {
+                let failedDir = (storeDir as NSString).appendingPathComponent(crashedId)
+                try? fileSystem.removeItem(atPath: failedDir)
+            }
+        }
+
+        if let metadata {
+            let cleared = BundleMetadata(
+                isolationKey: isolationKey,
+                stableBundleId: nil,
+                stagingBundleId: nil,
+                stableSelection: nil,
+                stagingSelection: nil,
+                verificationPending: false,
+                pendingTransition: nil,
+                pendingSelectionTransition: nil,
+                highestSeenCatalogs: metadata.highestSeenCatalogs,
+                currentSelectionContexts: metadata.currentSelectionContexts,
+                updatedAt: Date().timeIntervalSince1970 * 1000
+            )
+            _ = saveMetadata(cleared)
+        }
+        _ = setBundleURL(localPath: nil)
+
+        if crashedId != nil || previousReport?.status == .recovered {
+            saveLaunchReport(
+                LaunchReport(
+                    status: .recovered,
+                    fromReleaseId: crashedReleaseId,
+                    fromBundleId: crashedId ?? previousReport?.fromBundleId ?? resolveBuiltInBundleId(),
+                    toReleaseId: nil,
+                    toBundleId: resolveBuiltInBundleId(),
+                    updateStrategy: metadata?.pendingTransition?.updateStrategy ?? previousReport?.updateStrategy ?? updateStrategyProvider()
+                )
+            )
+        }
+
+        pendingLaunchBundleId = nil
+        runningBundleId = nil
+        hasRunningSelection = true
+        runningSelection = nil
+        return LaunchSelection(bundleURL: nil, launchedBundleId: nil, shouldRollbackOnCrash: false)
+    }
+
     /// The bundles an install's cleanup keeps for the JavaScript this process
     /// runs: its launch's bundle, and the one a channel reset or built-in
     /// commit named in retainedBundleFilename. The next launch removes the
@@ -2764,42 +2887,80 @@ class BundleFileStorageService: BundleStorageService {
     }
 
     /// Asks `fileResolver` for the URLs of `downloads`, in requests of at
-    /// most `artifactFilesRequestLimit` paths.
+    /// most `artifactFilesRequestLimit` paths, `parallelFilesRequests` at a
+    /// time. Once one fails, those still waiting are skipped.
     private func resolveFileUrls(
         fileResolver: ArtifactFileResolver,
         downloads: inout [String: ChangedAssetDescriptor]
     ) throws {
         let paths = downloads.keys.sorted()
+        let lock = NSLock()
+        var files: [String: ResolvedArtifactFile] = [:]
+        var requestError: Error?
+        let workers = OperationQueue()
+        workers.maxConcurrentOperationCount = Self.parallelFilesRequests
         for start in stride(from: 0, to: paths.count, by: artifactFilesRequestLimit) {
             let chunk = Array(paths[start..<min(start + artifactFilesRequestLimit, paths.count)])
-            let files: [String: ResolvedArtifactFile]
-            do {
-                files = try fileResolver.resolve(paths: chunk)
-            } catch {
-                throw BundleStorageError.downloadFailed(error)
-            }
-            for path in chunk {
-                guard let file = files[path], let descriptor = downloads[path] else {
-                    throw BundleStorageError.invalidBundle
+            workers.addOperation {
+                lock.lock()
+                let shouldSkip = requestError != nil
+                lock.unlock()
+                if shouldSkip { return }
+                let response = Result { try self.requestFileUrls(fileResolver: fileResolver, paths: chunk) }
+                lock.lock()
+                defer { lock.unlock() }
+                switch response {
+                case .success(let resolved): files.merge(resolved) { current, _ in current }
+                case .failure(let error): requestError = requestError ?? error
                 }
-                // A download needs an absolute HTTP(S) URL with a host.
-                guard ["http", "https"].contains(file.url.scheme?.lowercased() ?? ""),
-                      file.url.host?.isEmpty == false else {
-                    throw UpdateFailureError(
-                        underlying: NSError(domain: "HotUpdater", code: 0, userInfo: [
-                            NSLocalizedDescriptionKey: "Invalid '\(path)' provided: \(file.url.absoluteString)"
-                        ]),
-                        failure: UpdateFailure.invalidResponse.with(resource: .file)
-                    )
-                }
-                downloads[path] = ChangedAssetDescriptor(
-                    fileUrl: file.url,
-                    fileHash: descriptor.fileHash,
-                    fileCompression: file.compression,
-                    patch: descriptor.patch
-                )
             }
         }
+        workers.waitUntilAllOperationsAreFinished()
+        if let requestError { throw requestError }
+        for (path, file) in files {
+            guard let descriptor = downloads[path] else { continue }
+            downloads[path] = ChangedAssetDescriptor(
+                fileUrl: file.url,
+                fileHash: descriptor.fileHash,
+                fileCompression: file.compression,
+                patch: descriptor.patch
+            )
+        }
+    }
+
+    /// One files request, whose answer must hold a usable URL for each of `paths`.
+    private func requestFileUrls(
+        fileResolver: ArtifactFileResolver,
+        paths: [String]
+    ) throws -> [String: ResolvedArtifactFile] {
+        runningUpdateLock.lock()
+        let downloads = runningUpdateDownloads
+        runningUpdateLock.unlock()
+        // The background time ran out, so nothing may download from the URLs.
+        if downloads?.isStopped == true { throw BundleStorageError.downloadFailed(URLError(.cancelled)) }
+
+        let response: [String: ResolvedArtifactFile]
+        do {
+            response = try fileResolver.resolve(paths: paths)
+        } catch {
+            throw BundleStorageError.downloadFailed(error)
+        }
+        var files: [String: ResolvedArtifactFile] = [:]
+        for path in paths {
+            guard let file = response[path] else { throw BundleStorageError.invalidBundle }
+            // A download needs an absolute HTTP(S) URL with a host.
+            guard ["http", "https"].contains(file.url.scheme?.lowercased() ?? ""),
+                  file.url.host?.isEmpty == false else {
+                throw UpdateFailureError(
+                    underlying: NSError(domain: "HotUpdater", code: 0, userInfo: [
+                        NSLocalizedDescriptionKey: "Invalid '\(path)' provided: \(file.url.absoluteString)"
+                    ]),
+                    failure: UpdateFailure.invalidResponse.with(resource: .file)
+                )
+            }
+            files[path] = file
+        }
+        return files
     }
 
     /// How the per-file install produced one file.
@@ -2817,6 +2978,7 @@ class BundleFileStorageService: BundleStorageService {
         currentBundleId: String?,
         currentBundleDir: String?,
         builtInBasePath: String?,
+        fileResolver: ArtifactFileResolver?,
         destinationPath: String,
         tempDirectory: String,
         progressFile: UpdateProgressPayload.DiffProgressFileSnapshot,
@@ -2841,7 +3003,9 @@ class BundleFileStorageService: BundleStorageService {
             // They already match the manifest's hash, so a size or signature
             // that still fails is the manifest's own.
             do {
-                try verifyStagedAsset(atPath: destinationPath, asset: expectedAsset, during: .patch, resource: .patch)
+                try verifyStagedAsset(
+                    atPath: destinationPath, asset: expectedAsset, hashVerified: true, during: .patch, resource: .patch
+                )
                 installs.processed(path: assetPath, method: .bsdiff, outcome: .applied)
             } catch {
                 installs.processed(path: assetPath, method: .bsdiff, outcome: .failed)
@@ -2861,6 +3025,23 @@ class BundleFileStorageService: BundleStorageService {
                 files: diffFiles
             )
             return .patched
+        }
+
+        // An install with only a patch to download asked for no URL.
+        var changedAsset = changedAsset
+        if changedAsset.fileUrl == nil, let fileResolver {
+            self.installs.setPhase(.downloading)
+            var unresolved = [assetPath: changedAsset]
+            do {
+                try UpdateFailureError.during(.transfer, resource: .file) {
+                    try resolveFileUrls(fileResolver: fileResolver, downloads: &unresolved)
+                }
+            } catch {
+                updateDiffProgressFile(files: &diffFiles, assetPath: assetPath, status: "failed", progress: 0)
+                emitDiffProgress(progressHandler: progressHandler, phase: "downloading", files: diffFiles)
+                throw error
+            }
+            changedAsset = unresolved[assetPath] ?? changedAsset
         }
 
         guard let changedAssetFileUrl = changedAsset.fileUrl else {
@@ -3317,9 +3498,13 @@ class BundleFileStorageService: BundleStorageService {
                 files: diffFiles,
                 manifestProgress: 0
             )
+            // Fetch the tiny manifest in-process (under the update's background task)
+            // so nsurlsessiond XPC latency does not burn the brief .inactive window
+            // before the archive download starts on the background URLSession.
             switch self.downloadFileSynchronously(
                 from: manifestUrl,
                 to: tempManifestPath,
+                inProcessOnly: true,
                 progressHandler: { progress in
                     self.emitDiffProgress(
                         progressHandler: progressHandler,
@@ -3435,23 +3620,29 @@ class BundleFileStorageService: BundleStorageService {
                 throw BundleStorageError.directoryCreationFailed
             }
             try pruneStagingDirectory(tmpDir, assets: Set(targetManifest.assets.keys))
+            builtInAssetResolver.beginBatch()
+            defer { builtInAssetResolver.endBatch() }
             let sortedAssets = targetManifest.assets.sorted { $0.key < $1.key }
             let localDirectories = [currentBundleDir, realDir].compactMap { $0 }.filter { fileSystem.fileExists(atPath: $0) }
+            let localManifests = localDirectories.map { readManifest(in: $0).flatMap(parseBundleManifest(from:)) }
             var downloads: [String: ChangedAssetDescriptor] = [:]
+            let reportEvery = max(1, sortedAssets.count / Self.localStagingProgressSteps)
             for (index, asset) in sortedAssets.enumerated() {
                 // Local preparation has its own progress interval, with no download files.
-                progressHandler(UpdateProgressPayload(
-                    progress: 0.15 + 0.05 * Double(index) / Double(max(1, sortedAssets.count)),
-                    artifactType: "diff",
-                    details: .init(totalFilesCount: 0, completedFilesCount: 0)
-                ))
+                if index % reportEvery == 0 {
+                    progressHandler(UpdateProgressPayload(
+                        progress: 0.15 + 0.05 * Double(index) / Double(max(1, sortedAssets.count)),
+                        artifactType: "diff",
+                        details: .init(totalFilesCount: 0, completedFilesCount: 0)
+                    ))
+                }
                 let assetPath = asset.key
                 let expectedAsset = asset.value
                 let destinationPath = try FileUtilities.fileURL(for: assetPath, destinationRoot: tmpDir).path
                 guard self.fileSystem.createDirectory(atPath: (destinationPath as NSString).deletingLastPathComponent) else {
                     throw BundleStorageError.directoryCreationFailed
                 }
-                if (try? fileSystem.attributesOfItem(atPath: destinationPath)[.type] as? FileAttributeType) == .typeRegular,
+                if fileSystem.isRegularFile(atPath: destinationPath),
                    (try? verifyManifestAssetFile(atPath: destinationPath, asset: expectedAsset)) != nil {
                     continue
                 }
@@ -3459,10 +3650,9 @@ class BundleFileStorageService: BundleStorageService {
 
                 var reused = false
                 // The cached target is only a candidate, just like the active OTA.
-                for directory in localDirectories {
+                for (directory, manifest) in zip(localDirectories, localManifests) {
                     guard let sourcePath = try? FileUtilities.fileURL(for: assetPath, destinationRoot: directory).path,
-                          (try? fileSystem.attributesOfItem(atPath: sourcePath)[.type] as? FileAttributeType) == .typeRegular,
-                          (try? verifyManifestAssetFile(atPath: sourcePath, asset: expectedAsset)) != nil else { continue }
+                          mayHoldAsset(expectedAsset, atPath: sourcePath, listed: manifest?.assets[assetPath]) else { continue }
                     do {
                         try self.fileSystem.copyItem(atPath: sourcePath, toPath: destinationPath)
                         try verifyManifestAssetFile(atPath: destinationPath, asset: expectedAsset)
@@ -3476,7 +3666,9 @@ class BundleFileStorageService: BundleStorageService {
                 if builtInAssetResolver.copyIfMatches(assetPath: assetPath, expectedHash: expectedAsset.fileHash, destination: destinationPath) {
                     // The copy matches the manifest's hash, so a size or
                     // signature that still fails is the manifest's own.
-                    try verifyStagedAsset(atPath: destinationPath, asset: expectedAsset, during: .verification, resource: .file)
+                    try verifyStagedAsset(
+                        atPath: destinationPath, asset: expectedAsset, hashVerified: true, during: .verification, resource: .file
+                    )
                     continue
                 }
                 downloads[assetPath] = plannedAssets[assetPath]
@@ -3492,6 +3684,7 @@ class BundleFileStorageService: BundleStorageService {
                 currentBundleId: currentBundleId,
                 tempDirectory: tempDirectory
             )
+            builtInAssetResolver.endBatch()
             if shouldUseArchive(
                 archive: targetManifest.archive,
                 archiveUrl: archiveUrl,
@@ -3527,7 +3720,9 @@ class BundleFileStorageService: BundleStorageService {
                     self.installs.setPhase(.downloading)
                     failurePhase = .transfer
                     failureResource = .file
-                    try resolveFileUrls(fileResolver: fileResolver, downloads: &downloads)
+                    // With only a patch to download, a URL is needed only if it cannot be used.
+                    let hasOnlyAPatch = downloads.count == 1 && downloads.first?.value.patch != nil
+                    if !hasOnlyAPatch { try resolveFileUrls(fileResolver: fileResolver, downloads: &downloads) }
                     failurePhase = .storage
                     failureResource = nil
                 }
@@ -3555,7 +3750,7 @@ class BundleFileStorageService: BundleStorageService {
                             let outcome = try self.downloadManifestAsset(
                                 assetPath: assetPath, expectedAsset: expectedAsset, changedAsset: descriptor,
                                 currentBundleId: currentBundleId, currentBundleDir: currentBundleDir,
-                                builtInBasePath: builtInPatchBases[assetPath],
+                                builtInBasePath: builtInPatchBases[assetPath], fileResolver: fileResolver,
                                 destinationPath: destinationPath, tempDirectory: workerTemp, progressFile: progressFile,
                                 progressHandler: { payload in
                                     progressLock.lock()

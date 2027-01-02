@@ -19,6 +19,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { AppSidebar } from "@/components/AppSidebar";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { Route as OverviewRoute } from "@/routes/overview";
 
 import { ProjectNavigation } from "./ProjectNavigation";
 import { projectDestination, releaseOrigin } from "./release-navigation";
@@ -154,6 +155,45 @@ it("returns to the same account, app and section after admin navigation and relo
     app: "atlas",
     tab: "push",
   });
+});
+it("keeps the way back to the project when the overview's filters change", async () => {
+  vi.stubGlobal("scrollTo", vi.fn());
+  const root = createRootRoute({ ...releaseSearch, component: Outlet });
+  const overview = OverviewRoute.update({
+    id: "/overview",
+    path: "/overview",
+    getParentRoute: () => root,
+  } as never);
+  const router = createRouter({
+    routeTree: root.addChildren([overview]),
+    history: createMemoryHistory({
+      initialEntries: ["/overview?period=7d&fromWorkspace=studio/atlas/push"],
+    }),
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <SidebarProvider>
+        <RouterProvider router={router as never} />
+      </SidebarProvider>
+    </QueryClientProvider>,
+  );
+  const week = await screen.findByRole("button", { name: "Last 7 days" });
+  expect(week.getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "iOS" }));
+  await waitFor(() =>
+    expect(router.state.location.search).toEqual({
+      fromWorkspace: "studio/atlas/push",
+      period: "7d",
+      platform: "ios",
+    }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Last 14 days" }));
+  await waitFor(() =>
+    expect(router.state.location.search).toEqual({
+      fromWorkspace: "studio/atlas/push",
+      platform: "ios",
+    }),
+  );
 });
 it("offers the project directory when opening an admin link directly", async () => {
   mount("/native-builds");

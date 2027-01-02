@@ -6,13 +6,17 @@ import android.util.TypedValue
 import org.json.JSONObject
 import java.io.File
 import java.io.InputStream
-import java.security.MessageDigest
 import java.util.zip.ZipFile
 
 interface BuiltInAssetResolver {
     /** Read bytes retained by the native target for the initial app. */
     fun readAsset(assetPath: String): ByteArray? = null
 
+    /**
+     * Copies the built-in asset at [assetPath] when its SHA-256 is
+     * [expectedHash]. True means the bytes in [destination] have that hash:
+     * the caller does not hash them again.
+     */
     fun copyIfMatches(
         assetPath: String,
         expectedHash: String,
@@ -40,6 +44,12 @@ interface BuiltInAssetResolver {
         assetPath: String,
         expectedHash: String,
     ): String? = null
+
+    /** Until [endBatch], copies share the APKs they open and one index write. */
+    fun beginBatch() = Unit
+
+    /** Does nothing when no batch is open. */
+    fun endBatch() = Unit
 }
 
 internal class AndroidBuiltInAssetResolver(
@@ -48,6 +58,7 @@ internal class AndroidBuiltInAssetResolver(
     private val embeddedBundleAsset: String,
     private val artifactEntryPath: String,
     private val alternateResourceType: (String, String) -> String?,
+    private val packageIdentityProvider: (() -> String?)? = null,
 ) : BuiltInAssetResolver {
     private data class CachedIndex(
         val packageIdentity: String,
@@ -55,6 +66,9 @@ internal class AndroidBuiltInAssetResolver(
     )
 
     private val lock = Any()
+    private var isBatching = false
+    private var hasUnwrittenIndex = false
+    private val sharedApks = mutableMapOf<String, ZipFile>()
 
     // Both are fixed for this process, which an update of the package ends,
     // so one OTA's copies share one lookup and one read of the index.
@@ -85,7 +99,7 @@ internal class AndroidBuiltInAssetResolver(
             if (!copyLocatorIfMatches(locator, expectedHash, destination)) return@synchronized false
 
             index.locators[normalizedPath] = locator
-            writeIndex(index)
+            saveIndex(index)
             true
         }
 
@@ -105,7 +119,7 @@ internal class AndroidBuiltInAssetResolver(
 
             val index = readIndex(packageIdentity)
             index.locators[normalizedPath] = locator
-            writeIndex(index)
+            saveIndex(index)
             packagedHash
         }
 
@@ -122,16 +136,7 @@ internal class AndroidBuiltInAssetResolver(
 
     private fun hashLocator(locator: String): String? =
         try {
-            openLocator(locator)?.use { source ->
-                val digest = MessageDigest.getInstance("SHA-256")
-                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                while (true) {
-                    val count = source.read(buffer)
-                    if (count < 0) break
-                    digest.update(buffer, 0, count)
-                }
-                digest.digest().joinToString("") { "%02x".format(it) }
-            }
+            openLocator(locator)?.use(HashUtils::calculateSHA256)
         } catch (_: Exception) {
             null
         }
@@ -156,7 +161,34 @@ internal class AndroidBuiltInAssetResolver(
             emptyMap()
         }
 
-    override fun readAsset(assetPath: String): ByteArray? = resolveLocator(assetPath)?.let(::openLocator)?.use { it.readBytes() }
+    override fun readAsset(assetPath: String): ByteArray? =
+        synchronized(lock) { resolveLocator(assetPath)?.let(::openLocator)?.use { it.readBytes() } }
+
+    override fun beginBatch() = synchronized(lock) { isBatching = true }
+
+    override fun endBatch() =
+        synchronized(lock) {
+            isBatching = false
+            sharedApks.values.forEach { runCatching { it.close() } }
+            sharedApks.clear()
+            if (hasUnwrittenIndex) cachedIndex?.let(::writeIndex)
+            hasUnwrittenIndex = false
+        }
+
+    private fun saveIndex(index: CachedIndex) {
+        if (isBatching) hasUnwrittenIndex = true else writeIndex(index)
+    }
+
+    /**
+     * An opened [apk] and whether the caller closes it. Opening one reads the
+     * whole table of its entries, so a batch opens each APK once.
+     */
+    private fun openApk(apk: File): Pair<ZipFile, Boolean> =
+        if (isBatching) {
+            sharedApks.getOrPut(apk.absolutePath) { ZipFile(apk) } to false
+        } else {
+            ZipFile(apk) to true
+        }
 
     private fun resolveLocator(assetPath: String): String? {
         if (assetPath == artifactEntryPath) {
@@ -205,8 +237,11 @@ internal class AndroidBuiltInAssetResolver(
             val entry = value.string?.toString() ?: return null
             installedApks().firstNotNullOfOrNull { apk ->
                 try {
-                    ZipFile(apk).use { zip ->
+                    val (zip, isOwned) = openApk(apk)
+                    try {
                         if (zip.getEntry(entry) == null) null else "zip:${apk.absolutePath}!$entry"
+                    } finally {
+                        if (isOwned) zip.close()
                     }
                 } catch (_: Exception) {
                     null
@@ -246,19 +281,7 @@ internal class AndroidBuiltInAssetResolver(
         val tempFile = File(destination.parentFile, "${destination.name}.builtin.tmp")
         return try {
             destination.parentFile?.mkdirs()
-            val digest = MessageDigest.getInstance("SHA-256")
-            input.use { source ->
-                tempFile.outputStream().use { output ->
-                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                    while (true) {
-                        val count = source.read(buffer)
-                        if (count < 0) break
-                        digest.update(buffer, 0, count)
-                        output.write(buffer, 0, count)
-                    }
-                }
-            }
-            val actualHash = digest.digest().joinToString("") { "%02x".format(it) }
+            val actualHash = input.use { source -> HashUtils.copyAndHash(source, tempFile) }
             if (!accepts(actualHash)) {
                 tempFile.delete()
                 null
@@ -288,13 +311,19 @@ internal class AndroidBuiltInAssetResolver(
                     if (separator < 0) return null
                     val apk = File(locator.substring(4, separator))
                     if (installedApks().none { it.absolutePath == apk.absolutePath }) return null
-                    val zip = ZipFile(apk)
+                    val (zip, isOwned) = openApk(apk)
                     val entry =
                         zip.getEntry(locator.substring(separator + 1)) ?: run {
-                            zip.close()
+                            if (isOwned) zip.close()
                             return null
                         }
-                    val stream = zip.getInputStream(entry)
+                    val stream =
+                        try {
+                            zip.getInputStream(entry)
+                        } catch (error: Exception) {
+                            if (isOwned) runCatching { zip.close() }
+                            throw error
+                        }
                     object : InputStream() {
                         override fun read(): Int = stream.read()
 
@@ -305,8 +334,11 @@ internal class AndroidBuiltInAssetResolver(
                         ): Int = stream.read(buffer, offset, length)
 
                         override fun close() {
-                            stream.close()
-                            zip.close()
+                            try {
+                                stream.close()
+                            } finally {
+                                if (isOwned) zip.close()
+                            }
                         }
                     }
                 }
@@ -328,7 +360,8 @@ internal class AndroidBuiltInAssetResolver(
             .filter(File::isFile)
     }
 
-    private fun packageIdentity(): String? = cachedPackageIdentity ?: readPackageIdentity()?.also { cachedPackageIdentity = it }
+    private fun packageIdentity(): String? =
+        cachedPackageIdentity ?: (packageIdentityProvider?.invoke() ?: readPackageIdentity())?.also { cachedPackageIdentity = it }
 
     private fun readPackageIdentity(): String? =
         try {

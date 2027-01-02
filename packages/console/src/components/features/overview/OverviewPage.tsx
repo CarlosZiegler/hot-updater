@@ -1,4 +1,3 @@
-import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
   ChevronRight,
@@ -7,9 +6,9 @@ import {
   RefreshCw,
   Send,
 } from "lucide-react";
-import { useState } from "react";
 
 import { ChannelBadge } from "@/components/ChannelBadge";
+import { SandboxBadge } from "@/components/features/native-builds/SandboxBadge";
 import { storeTrackLabels } from "@/components/features/native-builds/StoreSubmission";
 import { WorkspaceSkeleton } from "@/components/features/workspaces/WorkspaceUI";
 import { PlatformLabel } from "@/components/PlatformIcon";
@@ -17,17 +16,31 @@ import { RelativeTime } from "@/components/RelativeTime";
 import { Button } from "@/components/ui/button";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useBuildOverviewQuery } from "@/lib/api";
 import {
   buildActivity,
-  overviewLimit,
+  OVERVIEW_BUILD_LIMIT,
   type OverviewBuild,
+  type OverviewPeriod,
+  overviewPeriods,
+  type OverviewPlatform,
+  overviewTruncated,
 } from "@/lib/build-overview";
-import { getBuildOverview } from "@/lib/build-overview-rpc";
 import { formatByteSize } from "@/lib/native-builds";
 
 import { ActivityChart } from "./ActivityChart";
 import { AppleReleaseStatus } from "./AppleReleaseStatus";
 import { BuildComparison } from "./BuildComparison";
+
+const periods = Object.keys(overviewPeriods) as OverviewPeriod[];
+const platforms = [
+  { value: "all", label: "All" },
+  { value: "ios", label: "iOS" },
+  { value: "android", label: "Android" },
+] as const satisfies readonly {
+  readonly value: OverviewPlatform;
+  readonly label: string;
+}[];
 
 function History({
   rows,
@@ -60,9 +73,9 @@ function History({
               <span>{row.artifact}</span>
               <time
                 className="text-muted-foreground"
-                dateTime={new Date(row.created).toISOString()}
+                dateTime={new Date(row.createdAtMs).toISOString()}
               >
-                {new Date(row.created).toISOString().slice(0, 10)}
+                {new Date(row.createdAtMs).toISOString().slice(0, 10)}
               </time>
             </div>
           ) : (
@@ -76,19 +89,24 @@ function History({
               <span className="truncate font-mono font-medium max-sm:text-right">
                 {row.version ?? row.artifact}
               </span>
-              <ChannelBadge
-                channel={row.channel}
-                className="max-w-full justify-self-start truncate"
-              />
+              <span className="flex min-w-0 items-center gap-1.5 justify-self-start">
+                <ChannelBadge
+                  channel={row.channel}
+                  className="block max-w-full truncate"
+                />
+                <SandboxBadge build={{ is_sandbox: row.isSandbox }} />
+              </span>
               <span className="truncate max-sm:text-right">
-                {submitted && row.submitted
-                  ? storeTrackLabels[row.submitted]
-                  : row.artifact + " · " + formatByteSize(row.bytes)}
+                {submitted && row.submittedTo
+                  ? storeTrackLabels[row.submittedTo]
+                  : row.artifact + " · " + formatByteSize(row.byteSize)}
               </span>
               <span className="text-muted-foreground sm:text-right">
                 <RelativeTime
                   ms={
-                    submitted ? (row.submittedAt ?? row.created) : row.created
+                    submitted
+                      ? (row.submittedAtMs ?? row.createdAtMs)
+                      : row.createdAtMs
                   }
                 />
               </span>
@@ -104,26 +122,27 @@ function History({
   );
 }
 
-export function OverviewPage() {
-  const [days, setDays] = useState<7 | 14 | 30>(14);
-  const [platform, setPlatform] = useState("all");
-  const query = useQuery({
-    queryKey: ["build-overview"],
-    queryFn: () => getBuildOverview(),
-    staleTime: 60_000,
-    refetchInterval: 5 * 60_000,
-    retry: false,
-  });
+export function OverviewPage({
+  onPeriodChange,
+  onPlatformChange,
+  period,
+  platform,
+}: {
+  readonly period: OverviewPeriod;
+  readonly platform: OverviewPlatform;
+  readonly onPeriodChange: (period: OverviewPeriod) => void;
+  readonly onPlatformChange: (platform: OverviewPlatform) => void;
+}) {
+  const query = useBuildOverviewQuery();
   const data = query.data;
-  const { daily, builds, submissions } = buildActivity(
-    data?.rows ?? [],
-    days,
-    data?.asOf ?? 0,
+  const { daily, builds, submissions } = buildActivity(data?.builds ?? [], {
+    period,
     platform,
-  );
+    nowMs: data?.nowMs ?? 0,
+  });
   const ios = builds.filter((row) => row.platform === "ios").length;
   const flight = submissions.filter(
-    (row) => row.submitted === "testflight",
+    (row) => row.submittedTo === "testflight",
   ).length;
   return (
     <div className="flex h-svh min-w-0 flex-col">
@@ -154,15 +173,15 @@ export function OverviewPage() {
                 aria-label="Platform"
                 className="flex rounded-lg border bg-card p-0.5"
               >
-                {["all", "ios", "android"].map((item, i) => (
+                {platforms.map(({ value, label }) => (
                   <Button
-                    key={item}
-                    variant={platform === item ? "secondary" : "ghost"}
+                    key={value}
+                    variant={platform === value ? "secondary" : "ghost"}
                     className="max-md:h-11"
-                    aria-pressed={platform === item}
-                    onClick={() => setPlatform(item)}
+                    aria-pressed={platform === value}
+                    onClick={() => onPlatformChange(value)}
                   >
-                    {["All", "iOS", "Android"][i]}
+                    {label}
                   </Button>
                 ))}
               </div>
@@ -171,16 +190,16 @@ export function OverviewPage() {
                 aria-label="Period"
                 className="flex rounded-lg border bg-card p-0.5"
               >
-                {([7, 14, 30] as const).map((value) => (
+                {periods.map((value) => (
                   <Button
                     key={value}
-                    variant={days === value ? "secondary" : "ghost"}
+                    variant={period === value ? "secondary" : "ghost"}
                     className="max-md:h-11"
-                    aria-label={`Last ${value} days`}
-                    aria-pressed={days === value}
-                    onClick={() => setDays(value)}
+                    aria-label={overviewPeriods[value].name}
+                    aria-pressed={period === value}
+                    onClick={() => onPeriodChange(value)}
                   >
-                    {value}d
+                    {value}
                   </Button>
                 ))}
               </div>
@@ -203,8 +222,8 @@ export function OverviewPage() {
               {data.source && (
                 <p className="rounded-lg border bg-muted/40 px-4 py-3 text-sm">
                   {data.source} snapshot ·{" "}
-                  {new Date(data.asOf).toISOString().slice(0, 10)} UTC ·{" "}
-                  {data.rows.length} builds across all periods. Downloads and
+                  {new Date(data.nowMs).toISOString().slice(0, 10)} UTC ·{" "}
+                  {data.builds.length} builds across all periods. Downloads and
                   submissions are disabled in this preview.
                 </p>
               )}
@@ -262,8 +281,8 @@ export function OverviewPage() {
                     ) : (
                       <>
                         UTC ·{" "}
-                        {data.rows.length === overviewLimit
-                          ? `Limited to the latest ${overviewLimit} builds across all platforms.`
+                        {overviewTruncated(data, period, data.nowMs)
+                          ? `Limited to the latest ${OVERVIEW_BUILD_LIMIT} builds across all platforms.`
                           : "All channels."}{" "}
                         Submissions use the recorded submission date.
                       </>
@@ -308,7 +327,10 @@ export function OverviewPage() {
                   )}
                 </div>
                 <TabsContent value="compare">
-                  <BuildComparison rows={builds} />
+                  <BuildComparison
+                    builds={builds}
+                    hasAnyBuilds={data.builds.length > 0}
+                  />
                 </TabsContent>
                 <TabsContent value="builds">
                   <History rows={builds} imported={!!data.source} />

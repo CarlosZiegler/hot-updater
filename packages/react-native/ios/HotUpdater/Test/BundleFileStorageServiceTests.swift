@@ -118,6 +118,34 @@ struct BundleFileStorageServiceTests {
         #expect(backgroundTime.ended == 1)
     }
 
+    @Test
+    func updateAsksForNoURLAfterItsBackgroundTimeRanOut() throws {
+        let root = try makeWorkingDirectory()
+        defer { cleanupWorkingDirectory(root) }
+        let fixture = try makePatchFixture(in: root)
+        let patch = try #require(fixture.assets["index.ios.bundle"]?.patch)
+        let backgroundTime = RecordingBackgroundExecution()
+        // The stop cancels the patch's download, as if the patch had failed.
+        let downloads = MappingDownloadService(contents: [fixture.manifestURL: fixture.manifest])
+        let resolver = RecordingArtifactFileResolver()
+        let service = makeStorageService(
+            documentsDirectory: root, preferences: fixture.preferences,
+            downloadService: ExpiringDownloadService(downloads, expiresDuring: fixture.patchURL, backgroundTime: backgroundTime),
+            builtInAssetResolver: MappingBuiltInAssetResolver(contents: [:]), backgroundExecution: backgroundTime
+        )
+
+        let result = updateBundle(service, bundleId: "target", manifestURL: fixture.manifestURL,
+            manifestHash: fixture.manifestHash,
+            assets: ["index.ios.bundle": ChangedAssetDescriptor(fileUrl: nil, fileHash: "", patch: patch)],
+            fileResolver: resolver)
+
+        #expect(resolver.requests.isEmpty)
+        #expect(downloads.requestedURLs == [fixture.manifestURL, fixture.patchURL])
+        let failure = (result.failureError as? UpdateFailureError)?.failure
+        #expect(failure?.reason == .network)
+        #expect(failure?.transport == .cancelled)
+    }
+
     // UIKit ends background time on the main thread, which a download that
     // is starting may be waiting for (it reads the app state there), so the
     // end must not wait for that download.
@@ -173,6 +201,35 @@ struct BundleFileStorageServiceTests {
         #expect(downloads.startedWhileHeld == [true, true])
         #expect(backgroundTime.begun == 1)
         #expect(backgroundTime.ended == 1)
+    }
+
+    @Test
+    func updateBundleFetchesManifestInProcessOnlyAndAssetsNormally() throws {
+        let root = try makeWorkingDirectory()
+        defer { cleanupWorkingDirectory(root) }
+        let bytes = Data("new verified hermes".utf8)
+        let fileHash = try #require(sha256(bytes, in: root))
+        let manifest = try makeManifestData(bundleId: "target", assets: ["index.ios.bundle": fileHash])
+        let manifestURL = URL(string: "https://example.com/manifest.json")!
+        let fileURL = URL(string: "https://example.com/index.ios.bundle")!
+        let downloads = MappingDownloadService(contents: [manifestURL: manifest, fileURL: bytes])
+        let service = makeStorageService(
+            documentsDirectory: root,
+            downloadService: downloads,
+            builtInAssetResolver: MappingBuiltInAssetResolver(contents: [:])
+        )
+
+        let result = updateBundle(
+            service,
+            bundleId: "target",
+            manifestURL: manifestURL,
+            manifestHash: try #require(sha256(manifest, in: root)),
+            assets: ["index.ios.bundle": ChangedAssetDescriptor(fileUrl: fileURL, fileHash: fileHash)]
+        )
+
+        #expect(result.failureError == nil)
+        #expect(downloads.requestedURLs == [manifestURL, fileURL])
+        #expect(downloads.requestedInProcessFlags == [true, false])
     }
 
     @Test
@@ -1681,6 +1738,89 @@ struct BundleFileStorageServiceTests {
         #expect((cachedPayload["packageIdentity"] as? String)?.contains("|2|") == true)
     }
 
+    /// The index is written after the last copy and before the first download,
+    /// also when staging fails half way.
+    @Test(arguments: [false, true])
+    func anInstallWritesTheIndexOfBuiltInFilesOnce(stagingFails: Bool) throws {
+        let root = try makeWorkingDirectory()
+        defer { cleanupWorkingDirectory(root) }
+        let image = Data("built-in-image".utf8)
+        let bundle = try makeFixtureBundle(in: root, name: "Host.bundle", version: "1", assetData: image)
+        try image.write(to: bundle.bundleURL.appendingPathComponent("assets/other.png"))
+        let imageHash = try #require(sha256(image, in: root))
+        let js = Data("new bundle".utf8)
+        var assets = [
+            "assets/image.png": imageHash, "assets/other.png": imageHash,
+            "index.ios.bundle": try #require(sha256(js, in: root)),
+        ]
+        // A file cannot be staged below another file.
+        if stagingFails { assets["assets/other.png/below.png"] = imageHash }
+        let manifest = try makeManifestData(bundleId: "target", assets: assets)
+        let manifestURL = URL(string: "https://example.com/manifest.json")!
+        let cacheURL = root.appendingPathComponent("index.json")
+        let resolver = RecordingArtifactFileResolver { path in
+            // Asked for once the local files are staged.
+            let index = try? String(data: Data(contentsOf: cacheURL), encoding: .utf8)
+            #expect(index?.contains("image.png") == true && index?.contains("other.png") == true)
+            return URL(string: "https://cdn.example.com/\(path)")!
+        }
+        let service = makeStorageService(
+            documentsDirectory: root,
+            downloadService: MappingDownloadService(contents: [
+                manifestURL: manifest, URL(string: "https://cdn.example.com/index.ios.bundle")!: js,
+            ]),
+            builtInAssetResolver: IOSBuiltInAssetResolver(
+                cacheURL: cacheURL, defaultBundle: { bundle }, artifactEntryPath: ArtifactEntry.reactNative.path
+            )
+        )
+        var writtenWhileStaging = false
+
+        let result = updateBundle(service, bundleId: "target", manifestURL: manifestURL,
+            manifestHash: try #require(sha256(manifest, in: root)), assets: [:], fileResolver: resolver,
+            progressHandler: {
+                guard $0.progress > 0.15, $0.progress < 0.2 else { return }
+                writtenWhileStaging = writtenWhileStaging || FileManager.default.fileExists(atPath: cacheURL.path)
+            })
+
+        #expect((result.failureError != nil) == stagingFails)
+        #expect(!writtenWhileStaging)
+        #expect(resolver.requests == (stagingFails ? [] : [["index.ios.bundle"]]))
+        let index = try #require(String(data: Data(contentsOf: cacheURL), encoding: .utf8))
+        #expect(index.contains("image.png") && index.contains("other.png"))
+    }
+
+    @Test(arguments: [(files: 39, reports: 39), (files: 40, reports: 20), (files: 59, reports: 30)])
+    func stagingManyLocalFilesReportsProgressTwentyToThirtyTimes(files: Int, reports: Int) throws {
+        let root = try makeWorkingDirectory()
+        defer { cleanupWorkingDirectory(root) }
+        let data = Data("content".utf8)
+        let hash = try #require(sha256(data, in: root))
+        let paths = ["index.ios.bundle"] + (1..<files).map { "assets/\($0).png" }
+        let manifest = try makeManifestData(
+            bundleId: "target", assets: Dictionary(uniqueKeysWithValues: paths.map { ($0, hash) })
+        )
+        let manifestURL = URL(string: "https://example.com/manifest.json")!
+        let service = makeStorageService(
+            documentsDirectory: root, downloadService: MappingDownloadService(contents: [manifestURL: manifest]),
+            builtInAssetResolver: MappingBuiltInAssetResolver(
+                contents: Dictionary(uniqueKeysWithValues: paths.map { ($0, data) })
+            )
+        )
+        var progress: [Double] = []
+
+        let result = updateBundle(service, bundleId: "target", manifestURL: manifestURL,
+            manifestHash: try #require(sha256(manifest, in: root)),
+            assets: Dictionary(uniqueKeysWithValues: paths.map {
+                ($0, ChangedAssetDescriptor(fileUrl: URL(string: "https://example.com/\($0)")!, fileHash: hash))
+            }), progressHandler: { progress.append($0.progress) })
+
+        #expect(result.failureError == nil)
+        // The manifest's own download also ends at 0.15, so the first report is left out.
+        let staging = progress.filter { $0 > 0.15 && $0 < 0.2 }
+        #expect(staging.count == reports - 1)
+        #expect(staging == staging.sorted())
+    }
+
     @Test
     func builtInResolverUsesTheRegisteredBundleBeforeALaunch() throws {
         // A brownfield framework's native update check stages an update
@@ -2405,6 +2545,48 @@ struct BundleFileStorageServiceTests {
     }
 
     @Test
+    func appliesBrotliPatch() throws {
+        let root = try makeWorkingDirectory()
+        defer { cleanupWorkingDirectory(root) }
+        // Both the patch and its decompressed blocks exceed the reader's 64 KB buffers.
+        let base = deterministicNoise(count: 200_000, seed: 1)
+        let largeTarget = Data(base.prefix(150_000).map { $0 &+ 1 }) + deterministicNoise(count: 170_000, seed: 2)
+        for (base, target) in [
+            (Data("base bundle".utf8), Data("patched bundle".utf8)),
+            (Data("base bundle".utf8), Data()),
+            (base, largeTarget),
+        ] {
+            let patch = try makeBrotliPatch(from: base, to: target)
+            #expect(try applyPatch(patch, to: base, algorithm: .brotli, in: root) == target)
+        }
+    }
+
+    @Test
+    func rejectsDamagedBrotliPatch() throws {
+        let root = try makeWorkingDirectory()
+        defer { cleanupWorkingDirectory(root) }
+        let base = deterministicNoise(count: 100_000, seed: 1)
+        let patch = try makeBrotliPatch(from: base, to: deterministicNoise(count: 200_000, seed: 2))
+        let header = patch.prefix(24)
+        let bzip2Patch = try #require(Data(base64Encoded: bsdiffPatchFixtureBase64))
+
+        for damaged in [
+            Data(),
+            patch.prefix(10),
+            header,
+            patch.prefix(patch.count / 2),
+            header + Data(repeating: 0xFF, count: 1000),
+            // The blocks end before the size in the header is reached.
+            header + (try brotliCompress(Data(count: 24))),
+            Data("ENDSLEY/BSDIFF42".utf8) + patch.dropFirst(16),
+            bzip2Patch,
+        ] {
+            #expect(try applyPatch(Data(damaged), to: base, algorithm: .brotli, in: root) == nil)
+        }
+        #expect(try applyPatch(patch, to: base, algorithm: .bzip2, in: root) == nil)
+    }
+
+    @Test
     func rejectsInvalidBsdiffPatchThroughSwiftPackageBridge() throws {
         let workingDirectory = try makeWorkingDirectory()
         defer {
@@ -2498,6 +2680,135 @@ struct BundleFileStorageServiceTests {
         #expect(result.failureError == nil)
         #expect(try Data(contentsOf: target.appendingPathComponent("index.ios.bundle")) == bytes,
             "cached target bytes must be verified/repaired before staging")
+    }
+
+    /// The running bundle's file holds the target's bytes, so a copy of it would
+    /// pass: only the manifest beside it tells it apart.
+    @Test
+    func theRunningBundlesManifestPicksTheFilesToCopy() throws {
+        let root = try makeWorkingDirectory()
+        defer { cleanupWorkingDirectory(root) }
+        let target = ["index.ios.bundle": Data("bundle-2".utf8), "assets/same.png": Data("same".utf8)]
+        let hashes = try target.mapValues { try #require(sha256($0, in: root)) }
+        let manifest = try makeManifestData(bundleId: "target", assets: hashes)
+        let current = try createBundleDirectory(documentsDirectory: root, bundleId: "current")
+        try FileManager.default.createDirectory(
+            at: current.appendingPathComponent("assets"), withIntermediateDirectories: true
+        )
+        for (path, bytes) in target { try bytes.write(to: current.appendingPathComponent(path)) }
+        let oldHash = try #require(sha256(Data("bundle-1".utf8), in: root))
+        try makeManifestData(bundleId: "current", assets: hashes.merging(["index.ios.bundle": oldHash]) { $1 })
+            .write(to: current.appendingPathComponent("manifest.json"))
+        try writeMetadata(documentsDirectory: root,
+            BundleMetadata(isolationKey: testIsolationKey, stableBundleId: "current"))
+        let preferences = InMemoryPreferencesService()
+        try preferences.setItem(current.appendingPathComponent("index.ios.bundle").path, forKey: "HotUpdaterBundleURL")
+        let manifestURL = URL(string: "https://example.com/manifest.json")!
+        let bundleURL = URL(string: "https://example.com/index.ios.bundle")!
+        let downloads = MappingDownloadService(contents: [
+            manifestURL: manifest, bundleURL: target["index.ios.bundle"]!,
+        ])
+        let service = makeStorageService(documentsDirectory: root,
+            preferences: preferences, downloadService: downloads,
+            builtInAssetResolver: MappingBuiltInAssetResolver(contents: [:]))
+
+        let result = updateBundle(service, bundleId: "target", manifestURL: manifestURL,
+            manifestHash: try #require(sha256(manifest, in: root)),
+            assets: hashes.reduce(into: [:]) {
+                $0[$1.key] = ChangedAssetDescriptor(
+                    fileUrl: URL(string: "https://example.com/\($1.key)")!, fileHash: $1.value
+                )
+            })
+
+        #expect(result.failureError == nil)
+        #expect(downloads.requestedURLs == [manifestURL, bundleURL])
+    }
+
+    /// A file needs its own signature, however it got into the new bundle.
+    @Test(arguments: ["downloaded", "built in", "current bundle", "patched"], [true, false])
+    func aSignedAppRefusesAFileWithAnotherFilesSignature(source: String, isOwnSignature: Bool) throws {
+        let root = try makeWorkingDirectory()
+        defer { cleanupWorkingDirectory(root) }
+        let store = root.appendingPathComponent("hot-updater-instances/signed/bundle-store")
+        let manifest = isOwnSignature ? signedManifest : manifestWithAnotherFilesSignature
+        let manifestURL = URL(string: "https://example.com/manifest.json")!
+        let fileURL = URL(string: "https://example.com/index.ios.bundle")!
+        let patchURL = URL(string: "https://example.com/index.ios.bundle.bsdiff")!
+        let base = Data("console.log(\"base bundle\");\n".utf8)
+        let patch = try #require(Data(base64Encoded: bsdiffPatchFixtureBase64))
+        let preferences = InMemoryPreferencesService()
+        if source == "current bundle" || source == "patched" {
+            let content = source == "patched" ? base : signedContent
+            let current = store.appendingPathComponent("current")
+            try FileManager.default.createDirectory(at: current, withIntermediateDirectories: true)
+            try content.write(to: current.appendingPathComponent("index.ios.bundle"))
+            try makeManifestData(bundleId: "current", assets: ["index.ios.bundle": try #require(sha256(content, in: root))])
+                .write(to: current.appendingPathComponent("manifest.json"))
+            try preferences.setItem(current.appendingPathComponent("index.ios.bundle").path, forKey: "HotUpdaterBundleURL")
+        }
+        let downloads = MappingDownloadService(contents: [
+            manifestURL: Data(manifest.json.utf8), fileURL: signedContent, patchURL: patch,
+        ])
+        let service = makeStorageService(
+            documentsDirectory: root, preferences: preferences, downloadService: downloads,
+            builtInAssetResolver: MappingBuiltInAssetResolver(
+                contents: source == "built in" ? ["index.ios.bundle": signedContent] : [:]
+            ),
+            instance: try HotUpdaterInstanceEnvironment(
+                runtimeName: "signed", bundle: .main, channel: "production", publicKey: signedManifestPublicKey
+            )
+        )
+
+        let result = updateBundle(service, bundleId: "target", manifestURL: manifestURL,
+            manifestHash: "sig:" + manifest.signature,
+            assets: ["index.ios.bundle": ChangedAssetDescriptor(
+                fileUrl: fileURL, fileHash: try #require(sha256(signedContent, in: root)),
+                patch: source != "patched" ? nil : BsdiffPatchDescriptor(
+                    algorithm: "bsdiff", baseBundleId: "current", baseFileHash: try #require(sha256(base, in: root)),
+                    patchFileHash: try #require(sha256(patch, in: root)), patchUrl: patchURL
+                )
+            )])
+
+        #expect(updateFailure(of: result)?.reason == (isOwnSignature ? nil : .signature))
+        #expect(updateFailure(of: result)?.resource == (isOwnSignature ? nil : source == "patched" ? .patch : .file))
+        let installed = store.appendingPathComponent("target/index.ios.bundle")
+        #expect((try? Data(contentsOf: installed)) == (isOwnSignature ? signedContent : nil))
+        if isOwnSignature {
+            let file = ["downloaded": fileURL, "patched": patchURL][source]
+            #expect(downloads.requestedURLs == [manifestURL] + (file.map { [$0] } ?? []))
+        }
+    }
+
+    @Test(arguments: [true, false])
+    func recoveringAnInterruptedInstallStillChecksEachFilesSignature(isOwnSignature: Bool) throws {
+        let manifest = isOwnSignature ? signedManifest : manifestWithAnotherFilesSignature
+        let root = try makeWorkingDirectory()
+        defer { cleanupWorkingDirectory(root) }
+        let store = root.appendingPathComponent("hot-updater-instances/signed/bundle-store")
+        let interrupted = store.appendingPathComponent("target")
+        try FileManager.default.createDirectory(at: interrupted, withIntermediateDirectories: true)
+        try Data(manifest.json.utf8).write(to: interrupted.appendingPathComponent("manifest.json"))
+        try signedContent.write(to: interrupted.appendingPathComponent("index.ios.bundle"))
+        let backup = store.appendingPathComponent("target.install-backup")
+        try FileManager.default.copyItem(at: interrupted, to: backup)
+        try Data().write(to: backup.appendingPathComponent("from-backup"))
+        let service = makeStorageService(
+            documentsDirectory: root, downloadService: MappingDownloadService(contents: [:]),
+            instance: try HotUpdaterInstanceEnvironment(
+                runtimeName: "signed", bundle: .main, channel: "production", publicKey: signedManifestPublicKey
+            )
+        )
+
+        // Recovery comes first, whether or not the install then succeeds.
+        _ = updateBundle(service, bundleId: "target",
+            manifestURL: URL(string: "https://example.com/manifest.json")!,
+            manifestHash: "sig:" + manifest.signature, assets: [:])
+
+        let isBackupRestored = FileManager.default.fileExists(
+            atPath: interrupted.appendingPathComponent("from-backup").path
+        )
+        #expect(isBackupRestored == !isOwnSignature)
+        #expect(!FileManager.default.fileExists(atPath: backup.path))
     }
 
     @Test
@@ -2745,7 +3056,7 @@ struct BundleFileStorageServiceTests {
         )
 
         if case .failure(let error) = result { Issue.record("install failed: \(error)") }
-        #expect(resolver.requests.map(\.count) == [100, 50])
+        #expect(resolver.requests.map(\.count).sorted() == [50, 100])
         #expect(Set(resolver.requests.flatMap { $0 }) == Set(changed.keys))
         #expect(Set(downloads.requestedURLs) == Set([manifestURL] + changed.keys.map {
             URL(string: "https://cdn.example.com/\($0)")!
@@ -2753,6 +3064,210 @@ struct BundleFileStorageServiceTests {
         let installed = root.appendingPathComponent("bundle-store/target")
         #expect(try Data(contentsOf: installed.appendingPathComponent("assets/changed148.png")) == changed["assets/changed148.png"])
         #expect(try Data(contentsOf: installed.appendingPathComponent("assets/reused3.png")) == reused["assets/reused3.png"])
+    }
+
+    @Test
+    func artifactProtocolV2SendsFourFilesRequestsAtATime() throws {
+        let root = try makeWorkingDirectory()
+        defer { cleanupWorkingDirectory(root) }
+        var files: [String: Data] = ["index.ios.bundle": Data("bundle".utf8)]
+        for index in 0..<549 {
+            files["assets/changed\(index).png"] = Data("changed\(index)".utf8)
+        }
+        let manifest = try makeManifestData(
+            bundleId: "target",
+            assets: try files.mapValues { try #require(sha256($0, in: root)) }
+        )
+        let manifestURL = URL(string: "https://example.com/manifest.json")!
+        var contents = [manifestURL: manifest]
+        for (path, data) in files {
+            contents[URL(string: "https://cdn.example.com/\(path)")!] = data
+        }
+        let resolver = MeetingArtifactFileResolver(expected: 4)
+        let service = makeStorageService(
+            documentsDirectory: root,
+            downloadService: MappingDownloadService(contents: contents),
+            builtInAssetResolver: MappingBuiltInAssetResolver(contents: [:])
+        )
+
+        let result = updateBundle(
+            service,
+            bundleId: "target",
+            manifestURL: manifestURL,
+            manifestHash: try #require(sha256(manifest, in: root)),
+            assets: [:],
+            fileResolver: resolver
+        )
+
+        if case .failure(let error) = result { Issue.record("install failed: \(error)") }
+        #expect(resolver.mostOpen == 4)
+    }
+
+    @Test(arguments: [nil, "file:///tmp/payload"])
+    func artifactProtocolV2SendsNoMoreFilesRequestsAfterOneFails(badURL: String?) throws {
+        let root = try makeWorkingDirectory()
+        defer { cleanupWorkingDirectory(root) }
+        var assets = ["index.ios.bundle": String(repeating: "b", count: 64)]
+        for index in 0..<599 {
+            assets["assets/changed\(index).png"] = String(repeating: "a", count: 64)
+        }
+        let manifest = try makeManifestData(bundleId: "target", assets: assets)
+        let manifestURL = URL(string: "https://example.com/manifest.json")!
+        let resolver = FirstFailingArtifactFileResolver(badURL: badURL)
+        let service = makeStorageService(
+            documentsDirectory: root,
+            downloadService: MappingDownloadService(contents: [manifestURL: manifest]),
+            builtInAssetResolver: MappingBuiltInAssetResolver(contents: [:])
+        )
+
+        let result = updateBundle(
+            service,
+            bundleId: "target",
+            manifestURL: manifestURL,
+            manifestHash: try #require(sha256(manifest, in: root)),
+            assets: [:],
+            fileResolver: resolver
+        )
+
+        let failure = (result.failureError as? UpdateFailureError)?.failure
+        #expect(failure?.reason == (badURL == nil ? .network : .invalidResponse))
+        #expect(failure?.resource == .file)
+        #expect(resolver.requests == 4)
+    }
+
+    @Test(arguments: [
+        (hasImage: false, patchWorks: true, base: "base", asked: []),
+        (hasImage: false, patchWorks: false, base: "base", asked: [["index.ios.bundle"]]),
+        (hasImage: false, patchWorks: true, base: "other", asked: [["index.ios.bundle"]]),
+        // The image needs a request anyway, so the bundle's URL comes with it.
+        (hasImage: true, patchWorks: true, base: "base", asked: [["assets/image.png", "index.ios.bundle"]]),
+        (hasImage: true, patchWorks: false, base: "base", asked: [["assets/image.png", "index.ios.bundle"]]),
+    ] as [(Bool, Bool, String, [[String]])])
+    func artifactProtocolV2WithOnlyAPatchAsksForAURLOnlyWhenThePatchCannotBeUsed(
+        hasImage: Bool, patchWorks: Bool, base: String, asked: [[String]]
+    ) throws {
+        let root = try makeWorkingDirectory()
+        defer { cleanupWorkingDirectory(root) }
+        let imagePath = "assets/image.png"
+        let image = Data("image".utf8)
+        let fixture = try makePatchFixture(in: root, extraTargetFiles: hasImage ? [imagePath: image] : [:])
+        let patch = patchWorks ? fixture.patch : Data("not a bsdiff patch".utf8)
+        let offered = try #require(fixture.assets["index.ios.bundle"]?.patch)
+        let resolver = RecordingArtifactFileResolver()
+        let service = makeStorageService(
+            documentsDirectory: root,
+            preferences: fixture.preferences,
+            downloadService: MappingDownloadService(contents: [
+                fixture.manifestURL: fixture.manifest,
+                fixture.patchURL: patch,
+                URL(string: "https://cdn.example.com/assets/image.png")!: image,
+                URL(string: "https://cdn.example.com/index.ios.bundle")!: fixture.target,
+            ]),
+            builtInAssetResolver: MappingBuiltInAssetResolver(contents: [:])
+        )
+
+        let result = updateBundle(
+            service,
+            bundleId: "target",
+            manifestURL: fixture.manifestURL,
+            manifestHash: fixture.manifestHash,
+            assets: ["index.ios.bundle": ChangedAssetDescriptor(fileUrl: nil, fileHash: "", patch: BsdiffPatchDescriptor(
+                algorithm: offered.algorithm, baseBundleId: base, baseFileHash: offered.baseFileHash,
+                patchFileHash: try #require(sha256(patch, in: root)), patchUrl: offered.patchUrl
+            ))],
+            fileResolver: resolver
+        )
+
+        let isPatched = patchWorks && base == "base"
+        #expect((try? result.get()) == UpdateDelivery(method: isPatched ? .patch : .manifest, patchFallback: !patchWorks))
+        #expect(resolver.requests == asked)
+        let installed = root.appendingPathComponent("bundle-store/target")
+        #expect(try Data(contentsOf: installed.appendingPathComponent("index.ios.bundle")) == fixture.target)
+        #expect((try? Data(contentsOf: installed.appendingPathComponent(imagePath))) == (hasImage ? image : nil))
+    }
+
+    @Test
+    func artifactProtocolV2ReportsAFilesRequestThatFailsAfterAPatch() throws {
+        let root = try makeWorkingDirectory()
+        defer { cleanupWorkingDirectory(root) }
+        let fixture = try makePatchFixture(in: root)
+        let patch = try #require(fixture.assets["index.ios.bundle"]?.patch)
+        let downloads = MappingDownloadService(contents: [fixture.manifestURL: fixture.manifest])
+        let service = makeStorageService(
+            documentsDirectory: root, preferences: fixture.preferences, downloadService: downloads,
+            builtInAssetResolver: MappingBuiltInAssetResolver(contents: [:])
+        )
+        var statuses: [String] = []
+
+        let result = updateBundle(service, bundleId: "target", manifestURL: fixture.manifestURL,
+            manifestHash: fixture.manifestHash,
+            assets: ["index.ios.bundle": ChangedAssetDescriptor(fileUrl: nil, fileHash: "", patch: patch)],
+            fileResolver: FailingArtifactFileResolver(),
+            progressHandler: { statuses += $0.details?.files.map(\.status) ?? [] })
+
+        #expect(updateFailure(of: result)?.reason == .invalidResponse)
+        #expect(updateFailure(of: result)?.resource == .file)
+        #expect(downloads.requestedURLs == [fixture.manifestURL, fixture.patchURL])
+        #expect(statuses.last == "failed")
+    }
+
+    @Test
+    func artifactProtocolV2ReportsDownloadingPhaseWhenDeferredFilesRequestFailsAfterCorruptPatch() throws {
+        let root = try makeWorkingDirectory()
+        defer { cleanupWorkingDirectory(root) }
+        let fixture = try makePatchFixture(in: root)
+        let patch = try #require(fixture.assets["index.ios.bundle"]?.patch)
+        let corruptPatch = Data("not a bsdiff patch".utf8)
+        let downloads = MappingDownloadService(contents: [
+            fixture.manifestURL: fixture.manifest,
+            fixture.patchURL: corruptPatch,
+        ])
+        let service = makeStorageService(
+            documentsDirectory: root, preferences: fixture.preferences, downloadService: downloads,
+            builtInAssetResolver: MappingBuiltInAssetResolver(contents: [:])
+        )
+
+        let result = updateBundle(service, bundleId: "target", manifestURL: fixture.manifestURL,
+            manifestHash: fixture.manifestHash,
+            assets: ["index.ios.bundle": ChangedAssetDescriptor(fileUrl: nil, fileHash: "", patch: patch)],
+            fileResolver: FailingArtifactFileResolver())
+
+        #expect(updateFailure(of: result)?.reason == .invalidResponse)
+        #expect(updateFailure(of: result)?.resource == .file)
+        let reportData = try #require(service.getLastInstallReport()?.data(using: .utf8))
+        let report = try #require(try JSONSerialization.jsonObject(with: reportData) as? [String: Any])
+        let error = try #require(report["error"] as? [String: Any])
+        #expect(error["phase"] as? String == "downloading")
+        #expect(error["code"] as? String == "INVALID_RESPONSE")
+    }
+
+    /// Without the built-in file its patch was made from, the patch is not tried.
+    @Test(arguments: [(true, true), (true, false), (false, true)])
+    func artifactProtocolV2AsksForABuiltInPatchsFileOnlyWhenThePatchCannotBeUsed(
+        hasBase: Bool, isPatchServed: Bool
+    ) throws {
+        let root = try makeWorkingDirectory()
+        defer { cleanupWorkingDirectory(root) }
+        let fixture = try makeBuiltInPatchFixture(in: root)
+        let patch = try #require(fixture.assets["index.ios.bundle"]?.patch)
+        let fileURL = URL(string: "https://cdn.example.com/index.ios.bundle")!
+        var contents = fixture.responses.merging([fileURL: fixture.target]) { $1 }
+        if !isPatchServed { contents[fixture.patchURL] = nil }
+        let downloads = MappingDownloadService(contents: contents)
+        let resolver = RecordingArtifactFileResolver()
+        let service = makeStorageService(documentsDirectory: root, downloadService: downloads,
+            builtInAssetResolver: MappingBuiltInAssetResolver(contents: hasBase ? ["index.ios.bundle": fixture.base] : [:]),
+            builtInBundleId: builtInPatchBaseBundleId)
+
+        let result = updateBundle(service, bundleId: "target", manifestURL: fixture.manifestURL,
+            manifestHash: fixture.manifestHash,
+            assets: ["index.ios.bundle": ChangedAssetDescriptor(fileUrl: nil, fileHash: "", patch: patch)],
+            fileResolver: resolver)
+
+        if case .failure(let error) = result { Issue.record("install failed: \(error)") }
+        #expect(resolver.requests == (hasBase && isPatchServed ? [] : [["index.ios.bundle"]]))
+        #expect(downloads.requestedURLs == [fixture.manifestURL] + (hasBase ? [fixture.patchURL] : [])
+            + (hasBase && isPatchServed ? [] : [fileURL]))
     }
 
     @Test
@@ -3870,6 +4385,58 @@ struct BundleFileStorageServiceTests {
         #expect(downloads.requestedURLs == [fixture.manifestURL, fixture.patchURL])
         #expect(try Data(contentsOf: root.appendingPathComponent("bundle-store/target/index.ios.bundle"))
             == fixture.target)
+    }
+
+    @Test
+    func brotliPatchProducesItsFile() throws {
+        let root = try makeWorkingDirectory()
+        defer { cleanupWorkingDirectory(root) }
+        let fixture = try makePatchFixture(in: root, algorithm: "bsdiff-brotli",
+            patch: try makeBrotliPatch(from: patchFixtureBase, to: patchFixtureTarget))
+
+        let (result, requestedURLs) = install(fixture, in: root)
+
+        #expect((try? result.get()) == UpdateDelivery(method: .patch, patchFallback: false))
+        #expect(requestedURLs == [fixture.manifestURL, fixture.patchURL])
+        #expect(try Data(contentsOf: root.appendingPathComponent("bundle-store/target/index.ios.bundle"))
+            == fixture.target)
+    }
+
+    @Test(arguments: ["corrupt", "truncated", "another-output", "bzip2-named-brotli", "brotli-named-bzip2"])
+    func brotliPatchThatCannotProduceItsFileFallsBackToTheFile(kind: String) throws {
+        let root = try makeWorkingDirectory()
+        defer { cleanupWorkingDirectory(root) }
+        let brotliPatch = try makeBrotliPatch(from: patchFixtureBase, to: patchFixtureTarget)
+        // Each is served with the hash it has, so only applying it finds the fault.
+        let patch: Data = switch kind {
+        case "corrupt": brotliPatch.prefix(24) + Data(repeating: 0xFF, count: 40)
+        case "truncated": Data(brotliPatch.prefix(brotliPatch.count / 2))
+        // Applies, but its output is not what the manifest names.
+        case "another-output": try makeBrotliPatch(from: patchFixtureBase, to: Data("another bundle".utf8))
+        case "bzip2-named-brotli": try #require(Data(base64Encoded: bsdiffPatchFixtureBase64))
+        default: brotliPatch
+        }
+        let fixture = try makePatchFixture(in: root,
+            algorithm: kind == "brotli-named-bzip2" ? "bsdiff" : "bsdiff-brotli", patch: patch)
+
+        let (result, requestedURLs) = install(fixture, in: root)
+
+        #expect((try? result.get()) == UpdateDelivery(method: .manifest, patchFallback: true))
+        #expect(requestedURLs == [fixture.manifestURL, fixture.patchURL, fixture.fileURL])
+        #expect(try Data(contentsOf: root.appendingPathComponent("bundle-store/target/index.ios.bundle"))
+            == fixture.target)
+    }
+
+    @Test
+    func patchOfAnUnknownAlgorithmIsNeverRequested() throws {
+        let root = try makeWorkingDirectory()
+        defer { cleanupWorkingDirectory(root) }
+        let fixture = try makePatchFixture(in: root, algorithm: "bsdiff-unknown")
+
+        let (result, requestedURLs) = install(fixture, in: root)
+
+        #expect((try? result.get()) == UpdateDelivery(method: .manifest, patchFallback: false))
+        #expect(requestedURLs == [fixture.manifestURL, fixture.fileURL])
     }
 
     @Test
@@ -5466,7 +6033,8 @@ private func makeStorageService(
     artifactEntry: ArtifactEntry = .reactNative,
     metadataWriter: @escaping (BundleMetadata, URL) -> Bool = { metadata, file in metadata.save(to: file) },
     now: @escaping () -> Date = Date.init,
-    backgroundExecution: BackgroundExecution = SystemBackgroundExecution()
+    backgroundExecution: BackgroundExecution = SystemBackgroundExecution(),
+    instance: HotUpdaterInstanceEnvironment = .main
 ) -> BundleFileStorageService {
     BundleFileStorageService(
         fileSystem: fileSystem ?? TestFileSystemService(
@@ -5475,6 +6043,7 @@ private func makeStorageService(
         downloadService: downloadService,
         preferences: preferences,
         isolationKey: testIsolationKey,
+        instance: instance,
         builtInBundleIdProvider: { builtInBundleId },
         artifactEntry: artifactEntry,
         embeddedURL: { $0.url(forResource: "main", withExtension: "jsbundle") },
@@ -6094,6 +6663,7 @@ private final class MappingDownloadService: DownloadService {
     private var transientFailures: [URL: [Error]]
     private let lock = NSLock()
     private var urls: [URL] = []
+    private var requests: [(url: URL, inProcessOnly: Bool)] = []
 
     init(
         contents: [URL: Data],
@@ -6111,6 +6681,12 @@ private final class MappingDownloadService: DownloadService {
         return urls
     }
 
+    var requestedInProcessFlags: [Bool] {
+        lock.lock()
+        defer { lock.unlock() }
+        return requests.map(\.inProcessOnly)
+    }
+
     func downloadFile(
         from url: URL,
         to destination: String,
@@ -6118,8 +6694,27 @@ private final class MappingDownloadService: DownloadService {
         progressHandler: @escaping (DownloadProgress) -> Void,
         completion: @escaping (Result<URL, Error>) -> Void
     ) -> URLSessionDownloadTask? {
+        downloadFile(
+            from: url,
+            to: destination,
+            inProcessOnly: false,
+            fileSizeHandler: fileSizeHandler,
+            progressHandler: progressHandler,
+            completion: completion
+        )
+    }
+
+    func downloadFile(
+        from url: URL,
+        to destination: String,
+        inProcessOnly: Bool,
+        fileSizeHandler: ((Int64) -> Void)?,
+        progressHandler: @escaping (DownloadProgress) -> Void,
+        completion: @escaping (Result<URL, Error>) -> Void
+    ) -> URLSessionDownloadTask? {
         lock.lock()
         urls.append(url)
+        requests.append((url, inProcessOnly))
         let transientFailure = transientFailures[url]?.isEmpty == false
             ? transientFailures[url]?.removeFirst()
             : nil
@@ -6154,6 +6749,81 @@ private final class MappingDownloadService: DownloadService {
             completion(.failure(error))
         }
         return nil
+    }
+}
+
+/// Answers once `expected` requests are open at the same time, or fails.
+private final class MeetingArtifactFileResolver: ArtifactFileResolver {
+    private let condition = NSCondition()
+    private let expected: Int
+    private var open = 0
+    private var most = 0
+
+    init(expected: Int) {
+        self.expected = expected
+    }
+
+    var mostOpen: Int {
+        condition.lock()
+        defer { condition.unlock() }
+        return most
+    }
+
+    func resolve(paths: [String]) throws -> [String: ResolvedArtifactFile] {
+        condition.lock()
+        open += 1
+        most = max(most, open)
+        condition.broadcast()
+        let deadline = Date(timeIntervalSinceNow: 5)
+        while most < expected {
+            guard condition.wait(until: deadline) else {
+                condition.unlock()
+                throw ArtifactFileResolverError.invalidResponse
+            }
+        }
+        condition.unlock()
+        // Leaves time for one request too many to open.
+        Thread.sleep(forTimeInterval: 0.05)
+        condition.lock()
+        open -= 1
+        condition.unlock()
+        return Dictionary(uniqueKeysWithValues: paths.map {
+            ($0, ResolvedArtifactFile(url: URL(string: "https://cdn.example.com/\($0)")!, compression: nil))
+        })
+    }
+}
+
+/// Once four requests are open, fails the first, with an error or by answering
+/// `badURL`, and answers the others late.
+private final class FirstFailingArtifactFileResolver: ArtifactFileResolver {
+    private let condition = NSCondition()
+    private let badURL: String?
+    private var count = 0
+
+    init(badURL: String?) {
+        self.badURL = badURL
+    }
+
+    var requests: Int {
+        condition.lock()
+        defer { condition.unlock() }
+        return count
+    }
+
+    func resolve(paths: [String]) throws -> [String: ResolvedArtifactFile] {
+        condition.lock()
+        count += 1
+        let isFirst = count == 1
+        condition.broadcast()
+        let deadline = Date(timeIntervalSinceNow: 5)
+        while count < 4, condition.wait(until: deadline) {}
+        condition.unlock()
+        if isFirst, badURL == nil { throw URLError(.notConnectedToInternet) }
+        if !isFirst { Thread.sleep(forTimeInterval: 0.2) }
+        return Dictionary(uniqueKeysWithValues: paths.map {
+            let url = isFirst ? badURL! : "https://cdn.example.com/\($0)"
+            return ($0, ResolvedArtifactFile(url: URL(string: url)!, compression: nil))
+        })
     }
 }
 
@@ -6220,6 +6890,19 @@ private final class MappingBuiltInAssetResolver: BuiltInAssetResolver {
         }
     }
 }
+
+/// What the bsdiff fixture makes, and what the signed manifests list.
+private let signedContent = Data("console.log(\"patched bundle\");\n".utf8)
+/// Manifests of one file, signed with a key made for these tests.
+private let signedManifest = (
+    json: #"{"bundleId":"target","assets":{"index.ios.bundle":{"byteSize":31,"fileHash":"7750a4e966e7858293c8dd38dc5f18070d73595e602d274815e3c8f113d77282","signature":"ct8zm+H6VwusVc6VCyuVsZjnmEoDmSemaVtKCkVhGagLhuhWSzhW7LI1zDv2w46yYQ4biRwps62FMGpIA30t/LHwmYuRUz8AQWp90MX1B1VbjTwiq+phmor9IqrpRGeKZDbrzzhS2IEvOt7CVHDL/pSQGCtlmz4it6NyNIJo31QNxNqjEn4Jroj56HjQ+4NLvzHxeq6Li1nXyug8eLV7WY9C4SqdupNa7DlJJh6FwrhO+kqKnkmlhAI1uKgYPgG3mxa+U1XE7i763j5q8Hy6z4r1DYGzonf6TkXLx5+ZUvg4L0bf3k1EOLO3YqCfErXviv03rVD/SQcE+eHde49Eqw=="}}}"#,
+    signature: "fHmHdkYm/XFa7GygtXWPIlqKn6uCE0TPR29LPHQ6niH7s1z0c1SlcAG1MHj2T+Sky3b2wp84iZQHUv3b6WJKaAg1V8Z5lCK5uDpBaaVI1Za4sHBL5ulwN/T3y/ZGARhNhI5F7BAc/YLDkmuAHZ8EGlQsmykxoKwxMwTP0BCirmUgA0daxSUxbfV4Qd5IsD4I3Gg0GB0BEptG6S7T/O7VK2gdjM5rsb1yTiduEzmysxTc6RtpR9/vpgZdPvH+di1iIWGnt6zjJuePQJA6J0Mu1NCqJLdK5hOVVlv6/kK8BAyBZjYVpL+eD7B5kf5EnTZ7Bnz5LGbRpnAoQUygTHu1zg=="
+)
+private let manifestWithAnotherFilesSignature = (
+    json: #"{"bundleId":"target","assets":{"index.ios.bundle":{"byteSize":31,"fileHash":"7750a4e966e7858293c8dd38dc5f18070d73595e602d274815e3c8f113d77282","signature":"b3X2ovqfhpSt3oyXYxy5l7gtExTs12N+mzrltbxFGC8E6Rm/gTVTo2jEMNh52e97Ng0uzt/NIpOAP0kIVvXvdZzgmthfu1iWmyj9GpZNgSzc7ZfrpXoQAkh5KfjVk9xOBpVC67uHyk18Vg4CSQtqWpvP94bP3CQGnsFPNtnnM7ulkofwb2iFkaeu7zi4Y9W2CDHyYHlnD3v5YcwUuzUioIDIi8IuMqnmCkzKK3VO1YQC9D+dK7KWgcPKkNrjIOOzBeRR6/3rYdjS5B16bpgTzI8o7XFBxIYkOeG+KDIZ2XaYnQVFOK+3zQycsDz3fFDJumrSp/mpLlft5wcIipqrig=="}}}"#,
+    signature: "Q2WaEGfXyxwY/einEvOQqSsOXN3DG+5SEO1nGYSifZsw6nkKgFhQTPg56i/0JfM92NKewiJy2Pialik4KRRRzwPnnsXI9b90Vq8HEdRfyuZa48uAUOV/RxfPpmTTzDk2TxNKdzXjhs94KHuZ/RIBAohH6eXRezYDtL57Ud0i3sSwNj7nDrGFZ7J0GyqLsfwHPdMlDZa2FhvYIDpttTiSI9ON3ZbW+F4SxVLFahx1a5/knD7Xy1Sg0l9QOsuvF6tsL96JVwOFmE3eaoXiOlKjiePySwrZBGc5PAqmjW7BwEBeGBHlDxerkfIir/jfNAwJ5qkgTNV87WeVxJttPBsUfw=="
+)
+private let signedManifestPublicKey = "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtinrgQzDAFun0s9f6bzY\neH+DvNxp6taWFNLDI1a3/ZVKuYJlaQw5VEQQ7vyU45eTXRpY+XtyH0hquAWQnupu\nMANS8CWXGNz51rFQSF4ysl10GoLVy+c3A0Jv2qdTYYjdfu4huAapDNxsnT2qv/dW\nsvr/WdDrzaW2wturH+x6ntAQRCKoYUPt8sSj+7cFVktGLChnBtTlrqSpQ4t2D2KA\nXLIqb7STUGuK4WgWYzYTE08apFQAA7678KVkNB04TU1rsteNhKd6TZW9Gj9QJf2d\n+olkZdL6UHV2lrQLEUjIDV1Yl6kHhqT04zS1sr1G3CTX9ZfbEDIRMWEpVJR8MtIV\nnQIDAQAB\n-----END PUBLIC KEY-----"
 
 private func makeManifestData(
     bundleId: String,
@@ -6404,6 +7087,41 @@ private func brotliCompress(_ input: Data) throws -> Data {
     throw NSError(domain: "BrotliTest", code: 1)
 }
 
+/// An `ENDSLEY/BSDIFF43` patch whose blocks are compressed with Brotli.
+private func makeBrotliPatch(from base: Data, to target: Data) throws -> Data {
+    func offset(_ value: Int) -> Data { withUnsafeBytes(of: UInt64(value).littleEndian) { Data($0) } }
+    let addCount = min(base.count, target.count)
+    let difference = Data(zip(target, base).map { $0 &- $1 })
+    let blocks = offset(addCount) + offset(target.count - addCount) + offset(0)
+        + difference + target.dropFirst(addCount)
+    return Data("ENDSLEY/BSDIFF43".utf8) + offset(target.count) + (try brotliCompress(blocks))
+}
+
+/// The patched bytes, or nil when the patch is refused and leaves no output.
+private func applyPatch(
+    _ patch: Data,
+    to base: Data,
+    algorithm: BsdiffPatchAlgorithm,
+    in root: URL
+) throws -> Data? {
+    let directory = root.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let baseURL = directory.appendingPathComponent("base")
+    let patchURL = directory.appendingPathComponent("patch")
+    let outputURL = directory.appendingPathComponent("output")
+    try base.write(to: baseURL)
+    try patch.write(to: patchURL)
+    let applied = hotUpdaterApplyBsdiffPatch(
+        patchPath: patchURL.path,
+        basePath: baseURL.path,
+        outputPath: outputURL.path,
+        algorithm: algorithm
+    )
+    if applied { return try Data(contentsOf: outputURL) }
+    #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path).sorted() == ["base", "patch"])
+    return nil
+}
+
 private func deterministicNoise(count: Int, seed: UInt64) -> Data {
     var state = seed
     return Data((0..<count).map { _ in
@@ -6432,7 +7150,8 @@ private func updateBundle(
     assets: [String: ChangedAssetDescriptor],
     fileResolver: ArtifactFileResolver? = nil,
     selection: PersistedSelection? = nil,
-    nativeCompatibilityKey: String? = nil
+    nativeCompatibilityKey: String? = nil,
+    progressHandler: @escaping (UpdateProgressPayload) -> Void = { _ in }
 ) -> Result<UpdateDelivery, Error> {
     let completed = DispatchSemaphore(value: 0)
     var result: Result<UpdateDelivery, Error> = .failure(BundleStorageError.unknown(nil))
@@ -6445,7 +7164,7 @@ private func updateBundle(
         fileResolver: fileResolver,
         selection: selection,
         nativeCompatibilityKey: nativeCompatibilityKey,
-        progressHandler: { _ in }
+        progressHandler: progressHandler
     ) {
         result = $0
         completed.signal()
@@ -6472,15 +7191,21 @@ private struct PatchFixture {
     let assets: [String: ChangedAssetDescriptor]
 }
 
-/// A running "base" bundle and a "target" whose bundle file has a working patch.
+private let patchFixtureBase = Data("console.log(\"base bundle\");\n".utf8)
+private let patchFixtureTarget = Data("console.log(\"patched bundle\");\n".utf8)
+
+/// A running "base" bundle and a "target" whose bundle file has a patch, by
+/// default a working one.
 private func makePatchFixture(
     in root: URL,
+    algorithm: String = "bsdiff",
+    patch: Data? = nil,
     extraBaseFiles: [String: Data] = [:],
     extraTargetFiles: [String: Data] = [:]
 ) throws -> PatchFixture {
-    let baseBytes = Data("console.log(\"base bundle\");\n".utf8)
-    let targetBytes = Data("console.log(\"patched bundle\");\n".utf8)
-    let patchBytes = try #require(Data(base64Encoded: bsdiffPatchFixtureBase64))
+    let baseBytes = patchFixtureBase
+    let targetBytes = patchFixtureTarget
+    let patchBytes = try patch ?? #require(Data(base64Encoded: bsdiffPatchFixtureBase64))
     let baseHash = try #require(sha256(baseBytes, in: root))
     let targetHash = try #require(sha256(targetBytes, in: root))
     let base = try createBundleDirectory(documentsDirectory: root, bundleId: "base")
@@ -6516,10 +7241,27 @@ private func makePatchFixture(
         assets: ["index.ios.bundle": ChangedAssetDescriptor(
             fileUrl: URL(string: "https://example.com/index.ios.bundle")!,
             fileHash: targetHash,
-            patch: BsdiffPatchDescriptor(algorithm: "bsdiff", baseBundleId: "base", baseFileHash: baseHash,
+            patch: BsdiffPatchDescriptor(algorithm: algorithm, baseBundleId: "base", baseFileHash: baseHash,
                 patchFileHash: try #require(sha256(patchBytes, in: root)), patchUrl: patchURL)
         )]
     )
+}
+
+/// Installs the fixture's "target", and says what was requested to do so.
+private func install(
+    _ fixture: PatchFixture,
+    in root: URL
+) -> (result: Result<UpdateDelivery, Error>, requestedURLs: [URL]) {
+    let downloads = MappingDownloadService(contents: [
+        fixture.manifestURL: fixture.manifest,
+        fixture.patchURL: fixture.patch,
+        fixture.fileURL: fixture.target,
+    ])
+    let service = makeStorageService(documentsDirectory: root, preferences: fixture.preferences,
+        downloadService: downloads, builtInAssetResolver: MappingBuiltInAssetResolver(contents: [:]))
+    let result = updateBundle(service, bundleId: "target", manifestURL: fixture.manifestURL,
+        manifestHash: fixture.manifestHash, assets: fixture.assets)
+    return (result, downloads.requestedURLs)
 }
 
 private let builtInPatchBaseBundleId = "0190a1b2-c3d4-7000-8000-000000000000"

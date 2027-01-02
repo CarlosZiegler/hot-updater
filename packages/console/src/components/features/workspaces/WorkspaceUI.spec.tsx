@@ -121,7 +121,7 @@ it("counts recent builds on UTC days with gaps and a bounded range", () => {
   ]);
   expect(data).toHaveLength(14);
   expect(data.slice(-3).map((d) => d.builds)).toEqual([1, 0, 2]);
-  expect(data[0].date.toISOString()).toBe("2026-02-07T00:00:00.000Z");
+  expect(data[0].startMs).toBe(Date.parse("2026-02-07T00:00:00.000Z"));
 });
 it("does not infer cache misses from absent reports or chart a single day", () => {
   render(<ProjectBuilds builds={[build("2026-01-20T12:00Z")]} />);

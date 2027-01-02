@@ -10,9 +10,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ActivityChart } from "./ActivityChart";
 
 const rows = [
-  { date: new Date("2026-03-31T23:00:00Z"), builds: 2, submissions: 1 },
-  { date: new Date("2026-04-01T23:00:00Z"), builds: 0, submissions: 0 },
-  { date: new Date("2026-04-02T23:00:00Z"), builds: 8, submissions: 3 },
+  { startMs: Date.parse("2026-03-31T23:00:00Z"), builds: 2, submissions: 1 },
+  { startMs: Date.parse("2026-04-01T23:00:00Z"), builds: 0, submissions: 0 },
+  { startMs: Date.parse("2026-04-02T23:00:00Z"), builds: 8, submissions: 3 },
 ];
 
 afterEach(() => {
@@ -58,7 +58,7 @@ describe("Daily build activity", () => {
       return style;
     });
     const data = Array.from({ length: 14 }, (_, day) => ({
-      date: new Date(Date.UTC(2026, 3, 1 + day)),
+      startMs: Date.UTC(2026, 3, 1 + day),
       builds: day,
       submissions: 0,
     }));

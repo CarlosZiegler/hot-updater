@@ -711,6 +711,41 @@ describe("MobileAppDriver", () => {
     );
   });
 
+  it("taps and retries fill on Android when React Native refuses ACTION_FOCUS", async () => {
+    const f = fixture("android");
+    f.locator.fill
+      .mockRejectedValueOnce(
+        new Error(
+          "ENGINE_FAILURE: perform fill failed: Field focus was refused",
+        ),
+      )
+      .mockResolvedValueOnce(undefined);
+
+    await f.app.typeText("channel", "runtime-channel-input", "beta");
+
+    expect(f.locator.tap).toHaveBeenCalledTimes(1);
+    expect(f.locator.fill).toHaveBeenCalledTimes(2);
+    expect(f.locator.fill).toHaveBeenNthCalledWith(1, "beta");
+    expect(f.locator.fill).toHaveBeenNthCalledWith(2, "beta");
+    expect(f.client.postJson).toHaveBeenLastCalledWith(
+      "channel: patch runtimeChannelInput",
+      "/e2e/screen-state",
+      { runtimeChannelInput: "beta" },
+    );
+  });
+
+  it("rethrows Field focus was refused on iOS without tapping", async () => {
+    const f = fixture("ios");
+    f.locator.fill.mockRejectedValueOnce(
+      new Error("ENGINE_FAILURE: perform fill failed: Field focus was refused"),
+    );
+
+    await expect(
+      f.app.typeText("channel", "runtime-channel-input", "beta"),
+    ).rejects.toThrow("Field focus was refused");
+    expect(f.locator.tap).not.toHaveBeenCalled();
+  });
+
   it("retains controller reset and relaunches the pinned app without reinstalling", async () => {
     const f = fixture();
     await f.app.launch("launch");
@@ -976,5 +1011,60 @@ describe("MobileAppDriver", () => {
       "/e2e/verify-console-insights",
       { sinceMs: 123 },
     );
+  });
+
+  it("retries the initial Diagnostics tap once on iOS for transient runner errors", async () => {
+    const f = fixture("ios", true);
+    f.locator.tap.mockRejectedValueOnce(
+      new Error("Runner session became terminal during connect"),
+    );
+    await f.app.tap("install", "action-install-current-channel-update");
+    expect(f.locator.tap).toHaveBeenCalledTimes(4);
+
+    const timedOut = fixture("ios", true);
+    timedOut.locator.tap.mockRejectedValueOnce(
+      new Error("Daemon request timed out"),
+    );
+    await timedOut.app.tap("install", "action-install-current-channel-update");
+    expect(timedOut.locator.tap).toHaveBeenCalledTimes(4);
+  });
+
+  it("fails immediately on Android, non-matching errors, abort, or repeated Diagnostics tap failure", async () => {
+    const android = fixture("android", true);
+    android.locator.tap.mockRejectedValueOnce(
+      new Error("Daemon request timed out"),
+    );
+    await expect(
+      android.app.tap("install", "action-install-current-channel-update"),
+    ).rejects.toThrow("Daemon request timed out");
+    expect(android.locator.tap).toHaveBeenCalledTimes(1);
+
+    const otherError = fixture("ios", true);
+    otherError.locator.tap.mockRejectedValueOnce(
+      new Error("Element not found"),
+    );
+    await expect(
+      otherError.app.tap("install", "action-install-current-channel-update"),
+    ).rejects.toThrow("Element not found");
+    expect(otherError.locator.tap).toHaveBeenCalledTimes(1);
+
+    const aborted = fixture("ios", true);
+    aborted.locator.tap.mockImplementationOnce(async () => {
+      aborted.controller.abort(new Error("attempt ended"));
+      throw new Error("Daemon request timed out");
+    });
+    await expect(
+      aborted.app.tap("install", "action-install-current-channel-update"),
+    ).rejects.toThrow("attempt ended");
+    expect(aborted.locator.tap).toHaveBeenCalledTimes(1);
+
+    const persistent = fixture("ios", true);
+    persistent.locator.tap
+      .mockRejectedValueOnce(new Error("Daemon request timed out"))
+      .mockRejectedValueOnce(new Error("Daemon request timed out"));
+    await expect(
+      persistent.app.tap("install", "action-install-current-channel-update"),
+    ).rejects.toThrow("Daemon request timed out");
+    expect(persistent.locator.tap).toHaveBeenCalledTimes(2);
   });
 });

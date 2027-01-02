@@ -75,7 +75,7 @@ function Overview({
 }) {
   const start = today - period + 1;
   const days = Array.from({ length: period }, (_, i) => ({
-    date: new Date((start + i) * day),
+    startMs: (start + i) * day,
     builds: 0,
     submissions: 0,
   }));
